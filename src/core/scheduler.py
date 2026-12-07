@@ -1,4 +1,5 @@
 """Single-owner polling scheduler; UTC instants, no background device writes."""
+import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone, timedelta
 from src.core.command_parser import parse_command
@@ -41,7 +42,7 @@ class ScheduledOutcome:
 
 
 class Scheduler:
-    def __init__(self, engine, schedules, clock=lambda: datetime.now(timezone.utc)):
+    def __init__(self, engine, schedules, clock=lambda: datetime.now(timezone.utc), store=None):
         self.engine = engine
         self.clock = clock
         self.schedules = tuple(schedules)
@@ -50,6 +51,12 @@ class Scheduler:
         if len({s.schedule_id for s in self.schedules}) != len(self.schedules):
             raise ValueError("Duplicate schedule ID")
         self.next_due = {s.schedule_id: s.first for s in self.schedules}
+        self.store = store
+        if store is not None:
+            saved = store.schedules()
+            if tuple(s for s, _ in saved) != self.schedules:
+                raise ValueError("Schedule definitions do not match storage")
+            self.next_due = {s.schedule_id: due for s, due in saved if due is not None}
         self.stopped = False
         self.active = False
 
@@ -67,20 +74,37 @@ class Scheduler:
                 if due is None or now < due:
                     continue
                 # Consume before execution: no retries or backlog bursts.
-                if s.interval is None:
+                next_due = None if s.interval is None else due + s.interval * (
+                    (now - due) // s.interval + 1)
+                if self.store is not None:
+                    try:
+                        self.store.claim(s.schedule_id, due, next_due)
+                    except (sqlite3.Error, OSError, ValueError):
+                        self.stopped = True
+                        outcomes.append(ScheduledOutcome(s.schedule_id, "storage_failed"))
+                        break
+                if next_due is None:
                     del self.next_due[s.schedule_id]
                 else:
-                    self.next_due[s.schedule_id] = due + s.interval * (
-                        (now - due) // s.interval + 1)
+                    self.next_due[s.schedule_id] = next_due
                 if not conditions_match(s.conditions, self.engine.session.manager):
-                    outcomes.append(ScheduledOutcome(s.schedule_id, "condition_skipped"))
-                    continue
-                result = self.engine.execute_text(s.action)
-                status = "applied" if result.ok else "failed"
-                if any(o.status == "failed" for o in self.engine.outcomes):
-                    status = "partial_failure" if result.ok else "failed"
+                    status = "condition_skipped"
+                    stop = False
+                else:
+                    result = self.engine.execute_text(s.action)
+                    status = "applied" if result.ok else "failed"
+                    if any(o.status == "failed" for o in self.engine.outcomes):
+                        status = "partial_failure" if result.ok else "failed"
+                    stop = result.should_exit
+                if self.store is not None:
+                    try:
+                        self.store.finish(s.schedule_id, due, status)
+                    except (sqlite3.Error, OSError, ValueError):
+                        self.stopped = True
+                        outcomes.append(ScheduledOutcome(s.schedule_id, "storage_failed"))
+                        break
                 outcomes.append(ScheduledOutcome(s.schedule_id, status))
-                if result.should_exit:
+                if stop:
                     self.stopped = True
                     break
             return outcomes
