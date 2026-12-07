@@ -110,3 +110,15 @@ Confirmed Phase 3A tested revision and merged after conditional owner approval. 
 ## Phase 3B — Owner verification
 
 Owner confirmed 56 tests passed in 0.981 seconds, including ten automation tests. Local HEAD a8450e0 on feature/phase-3b-automation was clean and test database ignored. Manual fallback without movie mode retained brightness 85 after TV power-on; restored state and event tracing worked. Enabled movie mode manual transcript and original demo output were not supplied. Owner explicitly approved merge and standard-library Phase 3C scheduler on a separate branch.
+
+## Phase 3C — Local scheduling
+
+Merged approved Phase 3B after recording verification. Added scheduler.py, scheduler_cli.py and test_scheduler.py. Standard-library UTC scheduling, injected clock, one-time and fixed interval schedules, in-process duplicate prevention, coalesced missed intervals, optional conditions and existing automation engine integration. Ten new tests cover timing, recurrence, backward clock, integration, conditions, failure isolation, storage stop, timezone conversion, validation and CLI exit. Expected 66 tests; not executed locally. Verify full suite and idle demo before merge. Decisions: 200 ms idle poll, 32 input queue slots, explicit one-shot demo, no persistent schedules or calendar recurrence. No hardware or external dependencies.
+
+## Phase 3C — Owner verification and console stabilization
+
+Owner Windows output at clean HEAD 11ef144 confirms 66 tests passed in 1.344 seconds, original demo passed, both test databases ignored. Idle scheduled light-on succeeded, light was manually turned off, manual volume 25 and brightness 75 worked; exact idle waiting duration not independently established. Movie-mode demo scheduled light-on then manual TV-on reduced brightness 75 to 20. First manual run showed overlapping prompts, unsupported commands and TV remained off despite attempted power-on; exact cause of invalid input not established. Owner approved stabilization before merge. Updated scheduler_cli.py with Windows msvcrt nonblocking keyboard polling and main-thread prompt redraw, bounded editing, fallback command acknowledgement and shutdown reporting. Added seven fake-keyboard/thread regression tests; 73 expected, not executed locally. Windows real console verification required. No new dependencies; PR remains unmerged.
+
+## Phase 3C.1 — Owner verification
+
+Owner confirmed 73 tests passed in 1.515 seconds at clean HEAD 27c409b; test database ignored. Manual runs showed autonomous scheduling, orderly prompts and responses, valid commands, restored settings, Movie Mode brightness 20, TV volume 35, normal exit and interruption shutdown. Incomplete commands were rejected. Partial input preservation during notification, manual backspace and exact paste method were not conclusively demonstrated; simulated tests passed. Owner accepted remaining gaps and approved merge and Phase 3D on separate branch.
