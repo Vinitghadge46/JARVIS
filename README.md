@@ -54,3 +54,7 @@ Run `python -m src.persistent_cli` from the repository root. The default local d
 ## Phase 3A: local events
 
 Run `python -m src.persistent_cli --db data/phase3a-test.sqlite3 --trace-events` to display events. A changed setting emits `device.changed` after SQLite commits, followed by `command.completed`. Read-only and idempotent commands emit only completion; rejected input emits sanitized completion with `ok=False`. A failed storage transaction emits `storage.failed` instead. The original entry points remain available. Run the full unittest suite (46 expected) before merge.
+
+## Phase 3B: opt-in automation
+
+Run `python -m src.persistent_cli --db data/phase3b-test.sqlite3 --trace-events --movie-mode`. Turn on the light, then turn on the TV: movie mode sets brightness to 20. Without `--movie-mode`, no rules run. Rules are in-memory only. Run the full unittest suite (56 expected) before merge.
