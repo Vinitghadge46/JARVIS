@@ -123,3 +123,80 @@ class SafetyTests(unittest.TestCase):
         self.assertEqual(session.manager.get("demo-tv").status()["volume"], 90)
         self.assertTrue(session.execute_text("turn off tv").ok)
         self.assertTrue(session.execute_text("set tv volume 60").ok)
+
+    def test_activation_volume_all_origins(self):
+        self.session().execute_text("set tv volume 90")
+        session = self.session(DeviceLimits("demo-tv", max_volume=60))
+        for origin in CommandOrigin:
+            result = session.execute_text("turn on tv", origin=origin)
+            self.assertEqual(result.message, "Existing volume exceeds absolute limit")
+            self.assertFalse(result.ok)
+        self.assertFalse(session.manager.get("demo-tv").status()["powered"])
+        self.assertEqual(session.manager.get("demo-tv").status()["volume"], 90)
+        self.assertTrue(session.execute_text("set tv volume 60").ok)
+        self.assertTrue(session.execute_text("turn on tv").ok)
+
+    def test_activation_brightness_all_origins(self):
+        session = self.session(DeviceLimits("demo-light", max_brightness=80))
+        for origin in CommandOrigin:
+            result = session.execute_text("turn on light", origin=origin)
+            self.assertEqual(result.message, "Existing brightness exceeds absolute limit")
+            self.assertFalse(result.ok)
+        self.assertFalse(session.manager.get("demo-light").status()["powered"])
+        self.assertTrue(session.execute_text("set light brightness 80").ok)
+        self.assertTrue(session.execute_text("turn on light").ok)
+
+    def test_restored_powered_state_manual_recovery(self):
+        session = self.session()
+        session.execute_text("set tv volume 90")
+        session.execute_text("turn on tv")
+        session = self.session(DeviceLimits("demo-tv", max_volume=60,
+                                            protect_automatic=True))
+        self.assertTrue(session.manager.get("demo-tv").status()["powered"])
+        self.assertFalse(session.execute_text("turn on tv").ok)
+        self.assertTrue(session.execute_text("turn off tv").ok)
+        self.assertTrue(session.execute_text("set tv volume 60").ok)
+        self.assertTrue(session.execute_text("turn on tv").ok)
+
+    def test_activation_automatic_only_limit_not_rechecked(self):
+        session = self.session(DeviceLimits("demo-tv", max_volume=70,
+                                            automatic_max_volume=10))
+        for origin in (CommandOrigin.AUTOMATION, CommandOrigin.SCHEDULE):
+            self.assertTrue(session.execute_text("turn on tv", origin=origin).ok)
+            self.assertTrue(session.execute_text("turn off tv").ok)
+
+    def test_activation_protection_and_permission_precedence(self):
+        session = self.session(DeviceLimits("demo-light", max_brightness=80,
+                                            protect_automatic=True),
+                               policy=PermissionPolicy(schedule_actions=frozenset()))
+        self.assertEqual(session.execute_text("turn on light", origin=CommandOrigin.SCHEDULE).message,
+                         "Permission denied")
+        self.assertEqual(session.execute_text("turn on light", origin=CommandOrigin.AUTOMATION).message,
+                         "Device protected from automatic changes")
+
+    def test_activation_alias_and_events(self):
+        session = self.session(DeviceLimits("demo-light", max_brightness=80))
+        events = []
+        session.event_bus.subscribe("command.completed", events.append)
+        session.event_bus.subscribe("device.changed", events.append)
+        self.assertFalse(session.dispatcher.execute(parse_command("turn on demo-light")).ok)
+        self.assertFalse(session.execute_text("turn on demo-light").ok)
+        self.assertEqual([(e.topic, e.ok) for e in events], [("command.completed", False)])
+        self.assertEqual(self.store.history()[-1][1:], ("power", 0))
+
+    def test_activation_schedule_denied(self):
+        session = self.session(DeviceLimits("demo-light", max_brightness=80))
+        engine = AutomationEngine(session, [])
+        self.addCleanup(engine.close)
+        now = datetime.now(timezone.utc)
+        scheduler = Scheduler(engine, [Schedule("unsafe-on", now, "turn on light")], lambda: now)
+        self.assertEqual(scheduler.tick()[0].status, "failed")
+        self.assertEqual(scheduler.tick(), [])
+        self.assertFalse(session.manager.get("demo-light").status()["powered"])
+
+    def test_activation_invalid_snapshot(self):
+        policy = DeviceSafetyPolicy((DeviceLimits("demo-tv"),))
+        for snapshot in ({}, {"volume": True}, {"volume": 101}, {"volume": -1}):
+            self.assertEqual(policy.activation_denial_reason("demo-tv", snapshot, ("volume",)),
+                             "Cannot verify existing volume")
+        self.assertIsNone(policy.activation_denial_reason("demo-tv", {"volume": 100}, ("volume",)))
