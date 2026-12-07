@@ -64,3 +64,7 @@ Run `python -m src.persistent_cli --db data/phase3b-test.sqlite3 --trace-events 
 Run `python -m src.scheduler_cli --db data/phase3c-test.sqlite3 --demo-after 10` and wait ten seconds without entering a command. The light turns on automatically. Enter `status light`, then `exit`. Optional `--movie-mode` enables device rules. The demo is opt-in and schedules are not saved. Run all 66 expected tests before merge.
 
 Scheduler console stabilization: interactive Windows terminals use nonblocking keyboard polling and prompt redraw. Enter and Backspace are supported; arrow-key editing/history are not. Keep commands on one display line. Portable fallback may still show asynchronous notifications beside input. Run 73 expected tests and manually verify partial input during scheduled notifications before merge.
+
+## Phase 3D: saved automation
+
+Use a fresh test database: `python -m src.scheduler_cli --db data/phase3d-test.sqlite3 --seed-demo --demo-after 10` saves Movie Mode and a one-shot light-on schedule without executing them. Then run `python -m src.scheduler_cli --db data/phase3d-test.sqlite3 --saved`. After the schedule executes, turn off light, exit, restart with --saved and verify it stays off. Saved rules activate only in explicit saved mode. Duplicate seed is rejected. Expected 85 tests. Schema upgrades to v2; back up existing databases before opening with this version. Older code cannot open v2.
