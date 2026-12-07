@@ -1,4 +1,5 @@
 import json
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -47,7 +48,7 @@ class PersistenceTests(unittest.TestCase):
 
     def test_transaction_rollback(self):
         self.session.execute_text("set tv volume 7")
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("""CREATE TRIGGER reject_history BEFORE INSERT ON command_history
                           BEGIN SELECT RAISE(ABORT, 'test failure'); END""")
         result = self.session.execute_text("set tv volume 9")
@@ -57,14 +58,14 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(len(self.store.history()), 1)
 
     def test_unsupported_schema(self):
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("PRAGMA user_version = 99")
         with self.assertRaises(sqlite3.DatabaseError):
             StateStore(self.path)
 
     def test_invalid_snapshot_rejected(self):
         self.session.execute_text("list")
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("UPDATE devices SET snapshot = ?", (json.dumps({"bad": True}),))
         with self.assertRaises(KeyError):
             PersistentSession(self.store)
