@@ -13,11 +13,11 @@ def run_cli(session, read=input, write=print):
             text = read("You: ")
         except (EOFError, KeyboardInterrupt):
             write("JARVIS: Shutting down.")
-            return
+            return 0
         result = session.execute_text(text)
         write(("JARVIS: " if result.ok else "JARVIS: Error: ") + result.message)
         if result.should_exit:
-            return
+            return 0 if result.ok else 1
 
 
 def main():
@@ -29,8 +29,7 @@ def main():
     except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
         print("JARVIS: Cannot open or restore database. Existing data was not reset.")
         return 1
-    run_cli(session)
-    return 0
+    return run_cli(session)
 
 
 if __name__ == "__main__":
