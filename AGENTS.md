@@ -30,3 +30,7 @@ JARVIS has two goals. Build a fully independent, local-first intelligent home au
 11. Maintain [README.md](README.md) for project orientation and setup, [docs/architecture.md](docs/architecture.md) for the current design and decision status, and [docs/development_log.md](docs/development_log.md) for the engineering record.
 12. After each completed task, update the development log with what was implemented, why, the commands executed, the files created or modified, concepts learned, test results, remaining issues, and the next recommended step. Summarize commands without recording secret values.
 13. At the end of every phase, give a beginner-friendly explanation of what was built, how it fits together, and what the tests established. Stop for the owner's review before starting the next phase.
+
+## Git workflow
+
+Use a feature branch for each phase. Review requirements, architecture, implementation, tests, security, documentation and the Git diff in that order. Commit meaningful changes locally and obtain owner approval before publishing or merging. GitHub is development infrastructure only, never a runtime dependency. Keep public repository content free of household identifiers and private configuration.

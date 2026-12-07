@@ -54,3 +54,7 @@ Run all six tests against the deployed application and record the results before
 ## Decisions for the first feature review
 
 Choose one concrete automation to define the inputs, expected outputs, and failure cases. If a physical device is involved, compare options supported by that device. A direct local interface may need fewer services. An MQTT broker may help if multiple components need to exchange events and adds a service to operate. The device, feature requirements, offline behavior, and resource cost will inform the choice. Record the alternatives, trade-offs, and owner approval here before selecting a protocol or runtime architecture.
+
+## Phase 2A implementation
+
+`BaseDevice` defines identity, power and status. `VirtualDevice` implements simulated availability and common state; `VirtualTV` and `VirtualLight` add their own controls. `DeviceManager` accepts any `BaseDevice`, rejects duplicate IDs and returns registered devices. `src.main` wires the objects together without network access. This separates interface, implementation and composition. Simulated settings can be changed while powered off; offline commands fail without changing state. Status is a snapshot of last known state, not a guarantee of live physical state. Persistence, authorization, real adapters and command routing are deferred.

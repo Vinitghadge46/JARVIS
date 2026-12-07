@@ -68,3 +68,7 @@ Review and approve the setup phase. At the next phase, choose one small automati
 - **Test results.** The documentation check passed for three requirements documents, nine relative links and anchors, and all six acceptance test entries.
 - **Remaining issues.** The six application acceptance tests require a deployable JARVIS installation and are pending. The project remains at the documentation phase.
 - **Next recommended step.** Review the requirements before selecting the first automation and comparing its design options.
+
+## Phase 2A — Virtual device foundation
+
+The initial Git commit and public GitHub repository were verified. The Windows Codex command runner remained blocked before execution; development moved to a GitHub feature branch. Added an abstract device contract, in-memory TV and light implementations, a registry, deterministic demo and standard-library unit tests. Physical discovery remains pending; see `tv_compatibility.md`. No real device was contacted. No local execution or Windows test result is claimed here. Run `python -m unittest discover -s tests -v` and `python -m src.main` before merging. Next: owner review and local verification.

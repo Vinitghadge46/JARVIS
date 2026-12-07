@@ -38,3 +38,7 @@ The configured environment uses Python 3.12.10. Git is installed, and `.gitignor
 - [Development guidelines](AGENTS.md) explain the teaching, implementation, testing, and review process.
 - [Architecture notes](docs/architecture.md) describe the current workspace and identify decisions that need approval.
 - [Development log](docs/development_log.md) records changes, checks, issues, and next steps.
+
+## Phase 2A: virtual devices
+
+From the repository root, run `python -m src.main` and `python -m unittest discover -s tests -v` using the project interpreter. No third-party packages are needed. The demo registers a virtual TV and light, changes their state, simulates a TV outage and continues controlling the light. State is in memory only. Use feature branches and review tests before merging; GitHub is not needed at runtime.

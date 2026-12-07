@@ -35,3 +35,14 @@ node_modules/
 # Logs
 *.log
 logs/
+
+# Local runtime data and generated artifacts
+config/local/
+data/
+models/
+*.sqlite
+*.sqlite3
+*.db
+*.gguf
+build/
+dist/
