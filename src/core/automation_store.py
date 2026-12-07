@@ -1,0 +1,102 @@
+"""SQLite definitions and at-most-once occurrence claims for a single owner."""
+import json
+from contextlib import closing
+from dataclasses import asdict
+from datetime import datetime, timedelta
+from src.core.automation_rule import Rule, Trigger, Condition
+from src.core.scheduler import Schedule, utc
+
+
+def stamp(value):
+    return utc(value).isoformat() if value is not None else None
+
+
+def instant(value):
+    return utc(datetime.fromisoformat(value)) if value is not None else None
+
+
+class AutomationStore:
+    def __init__(self, state_store):
+        self.store = state_store
+
+    def add_rule(self, rule):
+        if not isinstance(rule, Rule):
+            raise ValueError("Expected Rule")
+        with closing(self.store.connect()) as db, db:
+            db.execute("INSERT INTO automation_rules VALUES (?, ?)",
+                       (rule.rule_id, json.dumps(asdict(rule))))
+
+    def rules(self):
+        with closing(self.store.connect()) as db:
+            rows = db.execute("SELECT rule_id, definition FROM automation_rules ORDER BY rowid").fetchall()
+        result = []
+        for key, raw in rows:
+            data = json.loads(raw)
+            data["trigger"] = Trigger(**data["trigger"])
+            data["conditions"] = tuple(Condition(**c) for c in data["conditions"])
+            rule = Rule(**data)
+            if rule.rule_id != key:
+                raise ValueError("Rule identity mismatch")
+            result.append(rule)
+        return result
+
+    def add_schedule(self, schedule):
+        if not isinstance(schedule, Schedule):
+            raise ValueError("Expected Schedule")
+        data = asdict(schedule)
+        data["first"] = stamp(schedule.first)
+        data["interval"] = (schedule.interval // timedelta(microseconds=1)
+                            if schedule.interval is not None else None)
+        with closing(self.store.connect()) as db, db:
+            db.execute("INSERT INTO schedules VALUES (?, ?, ?)",
+                       (schedule.schedule_id, json.dumps(data), stamp(schedule.first)))
+
+    def schedules(self):
+        with closing(self.store.connect()) as db:
+            rows = db.execute("SELECT schedule_id, definition, next_due FROM schedules ORDER BY rowid").fetchall()
+        result = []
+        for key, raw, due in rows:
+            data = json.loads(raw)
+            data["first"] = instant(data["first"])
+            interval = data["interval"]
+            if interval is not None and type(interval) is not int:
+                raise ValueError("Invalid interval")
+            data["interval"] = timedelta(microseconds=interval) if interval is not None else None
+            data["conditions"] = tuple(Condition(**c) for c in data["conditions"])
+            schedule = Schedule(**data)
+            next_due = instant(due)
+            if schedule.schedule_id != key:
+                raise ValueError("Schedule identity mismatch")
+            if next_due is not None:
+                if next_due < schedule.first or (schedule.interval is None and next_due != schedule.first):
+                    raise ValueError("Invalid next occurrence")
+                if schedule.interval is not None and (next_due - schedule.first) % schedule.interval:
+                    raise ValueError("Invalid recurrence alignment")
+            elif schedule.interval is not None:
+                raise ValueError("Recurring schedule missing next occurrence")
+            result.append((schedule, next_due))
+        return result
+
+    def claim(self, schedule_id, due, next_due):
+        """Advance cursor and reserve occurrence atomically before execution."""
+        with closing(self.store.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            changed = db.execute("UPDATE schedules SET next_due=? WHERE schedule_id=? AND next_due=?",
+                                 (stamp(next_due), schedule_id, stamp(due))).rowcount
+            if not changed:
+                raise ValueError("Schedule cursor changed; restart required")
+            db.execute("INSERT INTO schedule_occurrences VALUES (?, ?, 'claimed')",
+                       (schedule_id, stamp(due)))
+
+    def finish(self, schedule_id, due, status):
+        if status not in ("applied", "failed", "partial_failure", "condition_skipped"):
+            raise ValueError("Invalid occurrence status")
+        with closing(self.store.connect()) as db, db:
+            changed = db.execute("UPDATE schedule_occurrences SET status=? WHERE schedule_id=? AND due=? AND status='claimed'",
+                                 (status, schedule_id, stamp(due))).rowcount
+            if not changed:
+                raise ValueError("Occurrence not claimed")
+
+    def history(self):
+        with closing(self.store.connect()) as db:
+            return db.execute("SELECT schedule_id, due, status FROM schedule_occurrences ORDER BY rowid").fetchall()
