@@ -1,5 +1,6 @@
 """Restore simulated devices and persist CLI command outcomes."""
 import sqlite3
+from src.core.event_bus import Event, EventBus
 from src.core.command_dispatcher import CommandDispatcher, CommandResult
 from src.core.command_parser import CommandSyntaxError, parse_command
 from src.core.device_manager import DeviceManager
@@ -31,12 +32,32 @@ def restore_manager(rows):
 
 
 class PersistentSession:
-    def __init__(self, store):
+    def __init__(self, store, event_bus=None):
         self.store = store
         self.manager = restore_manager(store.load())
         self.dispatcher = CommandDispatcher(self.manager)
+        self.event_bus = event_bus if event_bus is not None else EventBus()
+        self.last_event_failures = 0
+        self._executing = False
+        self._stopped = False
 
     def execute_text(self, text):
+        if self._executing:
+            return CommandResult(False, "Nested commands are not supported")
+        if self._stopped:
+            return CommandResult(False, "Session stopped", True)
+        self._executing = True
+        self.last_event_failures = 0
+        try:
+            return self._execute(text)
+        finally:
+            self._executing = False
+
+    def _emit(self, event):
+        self.last_event_failures += self.event_bus.publish(event)
+
+    def _execute(self, text):
+        before = {d.device_id: d.status() for d in self.manager.list_devices()}
         try:
             command = parse_command(text)
         except CommandSyntaxError as error:
@@ -48,7 +69,20 @@ class PersistentSession:
         try:
             self.store.record(self.manager.list_devices(), action, result.ok)
         except (sqlite3.Error, OSError):
-            # RAM changes may already have occurred. Never claim durable success.
+            self._stopped = True
+            self._emit(Event("storage.failed", action, False))
             return CommandResult(False, "Database write failed; state may be unsaved. "
                                  "Session stopped to prevent further changes.", True)
+        if result.ok:
+            for device in self.manager.list_devices():
+                old = before[device.device_id]
+                new = device.status()
+                changes = tuple((key, old[key], new[key])
+                                for key in ("powered", "volume", "muted", "brightness")
+                                if key in old and key in new and old[key] != new[key])
+                if changes:
+                    self._emit(Event("device.changed", action, True, device.device_id, changes))
+        self._emit(Event("command.completed", action, result.ok))
+        if result.should_exit:
+            self._stopped = True
         return result
