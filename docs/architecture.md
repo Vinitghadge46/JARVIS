@@ -1,0 +1,56 @@
+# Architecture
+
+## Current state
+
+JARVIS is at the environment and documentation phase. The workspace has a Python 3.12 virtual environment, VS Code interpreter settings, Git ignore rules, and development documentation. Application behavior, device integrations, and runtime module boundaries will be defined after reviewing the first feature.
+
+| Workspace component | Role and interaction |
+| --- | --- |
+| `.venv/` | Uses the installed Python 3.12 runtime and holds project-local packages. It runs development scripts and is excluded by `.gitignore`. |
+| `.vscode/settings.json` | Supplies the Python extension with the workspace-relative interpreter path. |
+| `.gitignore` | Tells Git to exclude generated files, local environments, caches, logs, and common secret files. |
+| `AGENTS.md` and `README.md` | Define the development workflow and show how to check the local environment. |
+| `docs/development_log.md` | Records decisions, verification evidence, open issues, and phase boundaries. |
+
+## Constraints for future design
+
+JARVIS must be a fully independent, local-first intelligent home automation system. The development process must also teach the project owner to understand, maintain, and rebuild it from the bottom up. The following are requirements for future work.
+
+### Runtime independence
+
+- Use ChatGPT and Codex only during development. The deployed application must run without either tool, a ChatGPT subscription, OpenAI API keys, paid AI APIs, mandatory cloud services, or recurring software fees.
+- Run all essential AI inference locally. Store household data, configuration, and memory locally. Core functionality must work with internet access disconnected and the local network still operational. Explain any optional cloud integration and its offline behavior before proposing it for approval.
+- Prefer free, open-source, locally executable software with licenses suitable for the project.
+
+### Device control and AI
+
+- Separate AI intelligence from device control. Keep basic automation and device control working when the local LLM is stopped or fails. Provide a manual control path when automation is unavailable.
+- Prefer lightweight deterministic logic for routine tasks. Use local AI for complex reasoning and conversation.
+- Enforce device permissions independently of the AI. AI-generated actions must go through the same authorization checks as other requests and must never bypass them.
+- Define module interfaces that allow implementations to be replaced without tying the system to one vendor.
+- Account for the Windows 11 development laptop's 16 GB RAM and available processing capacity when evaluating development tools and runtime services.
+- Keep credentials local and out of source, logs, and Git. Define a credential storage approach when a feature needs it.
+- Give each feature an independent test and use its results to guide integration.
+
+### Deployment and recovery
+
+- Provide a standalone way to start JARVIS without VS Code or Codex. Support automatic startup after Windows boots.
+- Document all dependencies and their licenses. Provide instructions to install dependencies, recover from failures, and reinstall JARVIS on another computer.
+- Provide backup and restoration procedures for the local data, configuration, and memory needed to recover an installation.
+
+## Acceptance tests
+
+Run all six tests against the deployed application and record the results before declaring the project complete. These tests are pending until a deployable application exists.
+
+| # | Test | Pass condition |
+| --- | --- | --- |
+| 1 | Close Codex and VS Code, then use the standalone startup mechanism. | JARVIS starts with both tools closed. |
+| 2 | Install and run JARVIS without a ChatGPT subscription or OpenAI API key. | Setup and operation succeed without either. |
+| 3 | Disconnect internet access while keeping the local network operational. | Core functionality, including essential local AI inference, works over the available local environment. |
+| 4 | Stop the local LLM and exercise basic device commands and routine automation. | Basic device control and automation still work. |
+| 5 | Restart the Windows computer with automatic startup configured. | JARVIS starts automatically and resumes normal operation with its saved local configuration and data. |
+| 6 | Have the project owner use the documentation alone to explain the system, carry out a maintenance task, and rebuild JARVIS on another computer or a clean environment. | The owner can understand, maintain, and rebuild the application with the documented steps. |
+
+## Decisions for the first feature review
+
+Choose one concrete automation to define the inputs, expected outputs, and failure cases. If a physical device is involved, compare options supported by that device. A direct local interface may need fewer services. An MQTT broker may help if multiple components need to exchange events and adds a service to operate. The device, feature requirements, offline behavior, and resource cost will inform the choice. Record the alternatives, trade-offs, and owner approval here before selecting a protocol or runtime architecture.

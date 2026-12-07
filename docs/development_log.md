@@ -1,0 +1,70 @@
+# Development log
+
+## 2026-12-07 — Development environment and documentation foundation
+
+### What and why
+
+Created a Python 3.12 virtual environment so JARVIS can manage packages independently. Pointed the VS Code Python extension to that environment and added ignore rules for local and generated files. Added the project guidelines and documentation so each development phase can be explained, verified, and reviewed before the next one starts.
+
+### Commands and checks
+
+| Command or operation | Purpose |
+| --- | --- |
+| `Get-Location`, `Get-ChildItem`, `Get-Item`, `Get-Content`, and `rg --files` | Confirm the workspace, inspect the existing layout and configuration, and look for project sources, manifests, and documentation. |
+| `git status --short --branch`, `git --version`, `node --version`, `npm.cmd --version`, `code --version`, and `uv --version` | Check repository status and report installed development tool versions. |
+| `Get-Command`, `python --version`, `py -0p`, and full-path `python.exe --version` and `python.exe -m pip --version` | Diagnose the shell aliases and verify the actual Python and pip installation. |
+| Full-path `python.exe -m venv .venv` | Create the local environment with the existing Python 3.12.10 installation. |
+| `.\.venv\Scripts\python.exe -m pip install --upgrade pip setuptools wheel` and offline installs with `--no-index` | Try the package index, then use local package caches after the connection was blocked. The newer setuptools wheel was recovered from the local uv cache and its file hashes checked against its wheel manifest. |
+| `git init --bare` in a temporary directory and `git check-ignore` using the JARVIS workspace | Verify the ignore rules independently of any repository initialization in JARVIS. |
+| `.\.venv\Scripts\python.exe -m pip check`, `.\.venv\Scripts\python.exe -m wheel version`, and a temporary `.py` smoke test | Verify dependency consistency and prove that the configured interpreter executes a Python file. |
+| `.\.venv\Scripts\python.exe -` with a PowerShell here-string | Run the foundation verification script without adding a project file. It read the Markdown and VS Code settings, invoked a temporary Python file through the configured interpreter, and used a temporary Git repository to check ignore rules. |
+
+### Files created or modified
+
+| Path | Change |
+| --- | --- |
+| `.venv/` | Created the project-local Python environment and installed packaging tools. |
+| `.vscode/settings.json` | Configured the VS Code workspace interpreter. |
+| `.gitignore` | Added rules for virtual environments, secrets, caches, dependency directories, and logs. |
+| `AGENTS.md` | Recorded the owner's permanent teaching and development guidelines. |
+| `README.md` | Documented project status, environment checks, and how to find project guidance. |
+| `docs/architecture.md` | Documented the current workspace, design constraints, and decisions for review. |
+| `docs/development_log.md` | Recorded the setup and documentation phase. |
+
+The pre-existing `debug.log` was preserved.
+
+### Concepts learned
+
+- A virtual environment isolates the project's Python packages. Running its executable directly also avoids depending on shell aliases or activation.
+- A workspace interpreter setting is portable because `${workspaceFolder}` resolves to the opened folder.
+- `.gitignore` controls whether untracked paths are picked up by Git. File naming conventions and careful handling are still needed for secrets.
+- A smoke test shows that a basic execution path works. Feature tests will establish JARVIS behavior after the feature exists.
+
+### Test results
+
+- Python 3.12.10 ran a temporary script through the interpreter path configured in VS Code. The script confirmed that it was running inside `.venv`.
+- The environment contains pip 26.3, setuptools 84.2.1, and wheel 0.41.3. `pip check` found no broken requirements.
+- Git matched representative files for each ignore category and allowed `.env.example` and `.vscode/settings.json` to be tracked.
+- Git 2.56.1, Node.js 20.9.0, npm 10.2.5, VS Code 1.149.0, and uv 0.13.10 were verified in the environment setup.
+- After adding the documentation, all four Markdown files and seven relative links passed validation. The configured interpreter passed another Python file smoke test, and `pip check` passed again. Git verified five ignored paths and six paths that can be tracked, including the four new documents.
+
+### Remaining issues
+
+- The `python` and `py` Windows aliases failed in the setup shell. The installed Python executable worked by its full path, and `.venv` provides a working interpreter for JARVIS.
+- The online package upgrade failed because the shell could not connect to the package index. The offline install worked with cached packages. Current online versions were unverified.
+- Node.js 20 is end-of-life. Node.js 26 LTS is the recommended upgrade. JARVIS has no Node.js manifest to establish a project requirement. [Official Node.js release status](https://nodejs.org/en/about/previous-releases)
+- `pytest`, Ruff, CMake, MSVC `cl`, and Mosquitto were unavailable on `PATH` during the setup check. Their necessity depends on future feature requirements. The workspace has no application source or initialized Git repository.
+
+### Next recommended step
+
+Review and approve the setup phase. At the next phase, choose one small automation to define and test independently, then review protocol and tool choices against its requirements before implementation.
+
+## 2026-12-07 — Local-first project requirements
+
+- **What and why.** Made independent operation and bottom-up learning explicit project objectives. Recorded requirements for local inference and data, device control during LLM failures, deployment, recovery, and owner-led rebuilding. Added six acceptance tests so the eventual release can be checked against those requirements.
+- **Commands executed.** `Get-ChildItem -Force` inspected the workspace layout. `Get-Content -LiteralPath` read the guidelines, README, architecture notes, and development log. `.\.venv\Scripts\python.exe -` ran a read-only documentation check from a PowerShell here-string.
+- **Files modified.** `AGENTS.md` states the permanent requirements. `README.md` summarizes the commitments for readers. `docs/architecture.md` defines the design and deployment requirements and lists the acceptance tests. `docs/development_log.md` records this change.
+- **Concepts learned.** Runtime independence means an installed system can operate without the tools used to build it. Separating AI from device control allows routine automation to continue if the local LLM is unavailable.
+- **Test results.** The documentation check passed for three requirements documents, nine relative links and anchors, and all six acceptance test entries.
+- **Remaining issues.** The six application acceptance tests require a deployable JARVIS installation and are pending. The project remains at the documentation phase.
+- **Next recommended step.** Review the requirements before selecting the first automation and comparing its design options.

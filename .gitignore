@@ -1,0 +1,37 @@
+# Virtual environments
+.venv/
+.venv-*/
+venv/
+env/
+
+# Local secrets and credentials
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+.envrc
+.secrets/
+secrets/
+secrets.yaml
+secrets.yml
+secrets.json
+credentials.json
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Python and Node.js caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
+.npm/
+node_modules/
+
+# Logs
+*.log
+logs/

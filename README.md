@@ -1,0 +1,40 @@
+# JARVIS
+
+JARVIS is a project to build a fully independent, local-first intelligent home automation system and teach its owner the complete engineering process from the bottom up. This workspace is at the development environment and documentation phase. The first application feature and its architecture will be chosen at phase review.
+
+## What JARVIS must deliver
+
+- **Local operation.** ChatGPT and Codex are tools for development only. The deployed application requires no ChatGPT subscription, OpenAI API key, paid AI API, mandatory cloud service, or recurring software fee. Essential AI inference runs locally, and household data, configuration, and memory stay local. Prefer free, open-source, locally executable software with suitable licenses.
+- **Reliable device control.** AI intelligence and device control have separate responsibilities. Lightweight deterministic rules handle routine tasks. Local AI handles complex reasoning and conversation. Basic automation and device control continue when the local LLM stops or fails, and manual control is available if automation is down. Permission checks apply to AI requests, and modules must be replaceable within the laptop's RAM and processing limits.
+- **Independent installation and operation.** JARVIS must offer standalone startup without VS Code or Codex and support automatic startup after Windows boots. The deployment documentation must cover dependencies and their licenses, installation, recovery, reinstallation on another computer, and backup and restoration.
+
+Project completion requires passing all six [acceptance tests](docs/architecture.md#acceptance-tests), including offline operation over the local network and a rebuild by the project owner using the documentation alone.
+
+## Windows development environment
+
+These steps are for development. The deployed application will have its own startup mechanism.
+
+Open `D:\Vinit\VsCode\JARVIS` as a folder in VS Code. The Python workspace setting points to `.venv/Scripts/python.exe`. A virtual environment gives the project its own packages so its dependencies can be managed independently of the base Python installation.
+
+From PowerShell in the project folder, run the following checks. The first command reports the Python version. The second reports the version and installation path of pip, the Python package installer. The third checks the installed packages for dependency conflicts. Each command starts the virtual environment's interpreter directly, so no activation script is needed.
+
+```powershell
+.\.venv\Scripts\python.exe --version
+.\.venv\Scripts\python.exe -m pip --version
+.\.venv\Scripts\python.exe -m pip check
+```
+
+For a fresh workspace, if `.venv` is absent, use a verified Python 3.12 executable with `-m venv` to create it. Replace the example path with the full path to that executable. The second command installs or upgrades the packaging tools inside that environment and normally needs access to a package index.
+
+```powershell
+& 'C:\path\to\Python312\python.exe' -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip setuptools wheel
+```
+
+The configured environment uses Python 3.12.10. Git is installed, and `.gitignore` defines which local files should be excluded when the workspace is put under version control. If a future feature requires Node.js, review the installed version and the feature's dependencies first. The setup findings are in the [development log](docs/development_log.md).
+
+## Project documentation
+
+- [Development guidelines](AGENTS.md) explain the teaching, implementation, testing, and review process.
+- [Architecture notes](docs/architecture.md) describe the current workspace and identify decisions that need approval.
+- [Development log](docs/development_log.md) records changes, checks, issues, and next steps.
