@@ -2,7 +2,7 @@
 
 ## Current state
 
-JARVIS has a verified virtual device foundation and a verified interactive command engine and proposed SQLite persistence pending local testing. Physical device integrations remain pending.
+JARVIS has a verified virtual device foundation and a verified interactive command engine and SQLite persistence, with local events pending verification. Physical device integrations remain pending.
 
 | Workspace component | Role and interaction |
 | --- | --- |
@@ -66,3 +66,7 @@ Owner approved a deterministic command engine rather than an LLM or external par
 ## Phase 2C implementation
 
 SQLite was approved over JSON (no built-in transactions) and a server database (extra service). `StateStore` owns schema version 1, parameterized SQL, snapshots and history. `PersistentSession` restores supported virtual registrations and settings, delegates commands to the existing dispatcher, then commits snapshots and sanitized history together. `persistent_cli` provides a separate entry point. Availability resets online on restart; no physical device commands are replayed. A failed database write rolls back SQL changes, reports possible unsaved RAM changes and stops the session with a failure exit code. Startup errors stop without resetting data. This is a single-session design, not concurrent-writer safe at the application level. History has no retention policy yet. Registration is restored from snapshots; no interactive add/remove command is introduced. Authorization, physical state reconciliation and backup tooling are deferred.
+
+## Phase 3A implementation
+
+Selected a synchronous in-process event bus for simplicity and zero external services rather than asynchronous queues or MQTT. `Event` is a frozen dataclass with topic, action, outcome, optional device ID, immutable scalar change tuples and UTC timestamp. `EventBus` supports exact-topic subscription, unsubscribe, ordered delivery and isolated ordinary handler exceptions. `PersistentSession` publishes after database commit; storage failure emits only `storage.failed`. No raw input is included. Only changed power, volume, mute and brightness generate device events; startup restoration and external availability changes do not. The CLI offers optional tracing and generic handler-failure warnings. Nested publication and nested session commands are rejected; handlers must be trusted, fast, observational and single-threaded. No durable event delivery, replay, automation, concurrency or external broker is provided. A process crash after commit may lose notifications. Future automation must queue actions outside callbacks and enforce authorization independently.

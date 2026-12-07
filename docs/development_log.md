@@ -92,3 +92,13 @@ After owner approval, merged verified Phase 2B and created a separate persistenc
 ## Phase 2C — Local verification
 
 Owner-provided Windows output at `53f4e69` confirms all 34 tests passed in 0.614 seconds, including 26 regression tests and eight persistence tests. Manual persistent CLI restored TV power, volume 7 and mute, and light power and brightness 65 after exit and restart. Invalid volume 150 was rejected. SQLite test file was 16,384 bytes; read-only SQL inspection confirmed both device snapshots. Git check-ignore confirmed database exclusion and working tree was clean. Direct command-history inspection and rerunning the original demo were not supplied for this phase; automated history and regression tests passed. Owner explicitly approved merge on this evidence. Only documentation changes follow the tested commit before merge.
+
+## Phase 3A — Event bus
+
+Merged Phase 2C after owner approval and created a separate feature branch. Added `src/core/event_bus.py`, `tests/test_event_bus.py`, `tests/test_session_events.py`; modified persistent session and CLI; updated README and architecture. Introduced publish/subscribe, immutable event payloads, synchronous ordered callbacks and post-commit notifications. Storage failures do not emit success events; handler exceptions are isolated and nested commands rejected. Added 12 tests (six bus, six integration); 46 total expected. GitHub connector operations created commits; no local test execution claimed. Verify full unittest suite, original demo and persistent CLI with `--trace-events` before merge. No new packages or physical device access. Events are ephemeral and single-threaded; automation rules and durable delivery are not implemented.
+
+## Phase 3A — Local functional verification
+
+Owner-provided Windows output confirms 46 tests passed in 0.704 seconds (34 regression and 12 event tests). Original demo passed with offline isolation. Manual trace showed nine command completions (eight successful, one invalid) and four device changes. Repeated volume 7 produced no device-change event; volume 150 was rejected. Restart restored TV power on, volume 7, unmuted, and light power on, brightness 75, without startup change events. Manual status and unsupported text checks were not supplied; automated coverage passed. Local branch, commit and clean-tree confirmation remain pending. Expected tested code revision is `1dfb1de`; owner approval is conditional on confirming that revision. This documentation-only commit records evidence without merging.
+
+Owner subsequently confirmed local branch `feature/phase-3a-event-bus`, tested HEAD `1dfb1de`, clean working tree and ignored test database. Conditional merge approval is satisfied; subsequent commits are documentation only.

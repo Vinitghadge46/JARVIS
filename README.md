@@ -1,6 +1,6 @@
 # JARVIS
 
-JARVIS is a project to build a fully independent, local-first intelligent home automation system and teach its owner the complete engineering process from the bottom up. Phases 2A and 2B passed local testing; Phase 2C adds SQLite persistence pending local verification.
+JARVIS is a project to build a fully independent, local-first intelligent home automation system and teach its owner the complete engineering process from the bottom up. Phases 2A–2C passed local testing; Phase 3A adds local events pending verification.
 
 ## What JARVIS must deliver
 
@@ -50,3 +50,7 @@ Run `python -m src.cli` using the project interpreter from the repository root. 
 ## Phase 2C: persistent virtual devices
 
 Run `python -m src.persistent_cli` from the repository root. The default local database is `data/jarvis.sqlite3`; use `--db data/test.sqlite3` for an isolated manual test. Commands match Phase 2B. Exit and restart using the same database to restore simulated power, volume, mute and brightness. The original CLI and demo remain in-memory. History stores UTC timestamps, action categories and success flags, not raw input. Use only one persistent session per database. Database files must remain local. Run the full unittest suite before merging.
+
+## Phase 3A: local events
+
+Run `python -m src.persistent_cli --db data/phase3a-test.sqlite3 --trace-events` to display events. A changed setting emits `device.changed` after SQLite commits, followed by `command.completed`. Read-only and idempotent commands emit only completion; rejected input emits sanitized completion with `ok=False`. A failed storage transaction emits `storage.failed` instead. The original entry points remain available. Run the full unittest suite (46 expected) before merge.
