@@ -80,6 +80,13 @@ class CommandDispatcher:
             if reason is not None:
                 return CommandResult(False, reason)
             if action == "power":
+                if value:
+                    fields = ("volume",) if isinstance(device, VirtualTV) else (
+                        ("brightness",) if isinstance(device, VirtualLight) else ())
+                    reason = self._safety.activation_denial_reason(
+                        device_id, device.status(), fields)
+                    if reason is not None:
+                        return CommandResult(False, reason)
                 device.set_power(value)
             elif action == "volume" and isinstance(device, VirtualTV):
                 device.set_volume(value)
