@@ -134,3 +134,7 @@ Owner reported 85 tests passed in 1.559 seconds at clean HEAD caf546d. Original 
 ## Phase 3E.1 — deterministic permissions
 
 Merged approved PR7 at 3936e72; created feature/phase-3e1-permissions. Inspected AGENTS and existing dispatcher/session/engine/scheduler/events. Added permissions.py with enum and frozen allowlists; dispatcher enforces before routing, session propagates sanitized event origin, automation and scheduler assign distinct origins. Nine tests cover manual fallback, unknown origin, automatic exit, direct dispatcher, denied rule, scheduled rule attribution, denied schedule, invalid policy and grammar spoofing. Expected 94 tests, not executed locally. Default permissions preserve existing device actions; owner can inject restrictive policy in Python. No database migration, dependencies or hardware changes. Origin not durable; trusted in-process boundary only. Next: owner local tests and manual saved-mode regression, then review before merge.
+
+## Phase 3E.1 owner verification
+
+Owner confirmed 94 tests passed with exit code 0 (verbose run 1.566 seconds) at clean HEAD 5d9e321. Original demo, saved schedule, Movie Mode, manual fallback, denied automation/schedule/unknown origin/automatic exit and distinct manual/schedule/automation events verified. Three local databases ignored; only main and active remote branch listed. Origin remains event-only, policy injected in Python, action-level only, trusted callers not authentication or sandbox. Owner approved merge and Phase 3E.2.
