@@ -58,3 +58,7 @@ Run `python -m src.persistent_cli --db data/phase3a-test.sqlite3 --trace-events`
 ## Phase 3B: opt-in automation
 
 Run `python -m src.persistent_cli --db data/phase3b-test.sqlite3 --trace-events --movie-mode`. Turn on the light, then turn on the TV: movie mode sets brightness to 20. Without `--movie-mode`, no rules run. Rules are in-memory only. Run the full unittest suite (56 expected) before merge.
+
+## Phase 3C: local scheduler
+
+Run `python -m src.scheduler_cli --db data/phase3c-test.sqlite3 --demo-after 10` and wait ten seconds without entering a command. The light turns on automatically. Enter `status light`, then `exit`. Optional `--movie-mode` enables device rules. The demo is opt-in and schedules are not saved. Run all 66 expected tests before merge.
