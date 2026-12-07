@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import json
 from src.core.permissions import CommandOrigin, PermissionPolicy
+from src.core.safety_policy import DeviceSafetyPolicy
 from src.core.command_parser import Command
 from src.core.device_manager import DeviceManager
 from src.devices.base_device import DeviceOfflineError
@@ -29,9 +30,17 @@ class CommandResult:
 class CommandDispatcher:
     """Execute allowlisted actions; no dynamic method or shell execution."""
 
-    def __init__(self, manager: DeviceManager, policy=None):
+    def __init__(self, manager: DeviceManager, policy=None, safety_policy=None):
         self._manager = manager
         self._policy = policy if policy is not None else PermissionPolicy()
+        self._safety = safety_policy if safety_policy is not None else DeviceSafetyPolicy()
+        if not isinstance(self._safety, DeviceSafetyPolicy):
+            raise ValueError("Invalid device safety policy")
+        for limits in self._safety.limits:
+            try:
+                self._manager.get(limits.device_id)
+            except KeyError:
+                raise ValueError("Unknown device in safety policy") from None
 
     def execute(self, command: Command, *, origin=CommandOrigin.MANUAL) -> CommandResult:
         action, target, value = command.action, command.target, command.value
@@ -64,6 +73,12 @@ class CommandDispatcher:
             device = self._manager.get(device_id)
             if action == "status":
                 return CommandResult(True, json.dumps(device.status(), sort_keys=True))
+            if ((action in ("volume", "mute") and not isinstance(device, VirtualTV))
+                    or (action == "brightness" and not isinstance(device, VirtualLight))):
+                return CommandResult(False, "Action not supported by this device")
+            reason = self._safety.denial_reason(device_id, action, value, origin)
+            if reason is not None:
+                return CommandResult(False, reason)
             if action == "power":
                 device.set_power(value)
             elif action == "volume" and isinstance(device, VirtualTV):
