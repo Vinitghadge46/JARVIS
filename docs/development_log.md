@@ -72,3 +72,7 @@ Review and approve the setup phase. At the next phase, choose one small automati
 ## Phase 2A — Virtual device foundation
 
 The initial Git commit and public GitHub repository were verified. The Windows Codex command runner remained blocked before execution; development moved to a GitHub feature branch. Added an abstract device contract, in-memory TV and light implementations, a registry, deterministic demo and standard-library unit tests. Physical discovery remains pending; see `tv_compatibility.md`. No real device was contacted. No local execution or Windows test result is claimed here. Run `python -m unittest discover -s tests -v` and `python -m src.main` before merging. Next: owner review and local verification.
+
+## Phase 2A — Local verification
+
+Owner-provided Windows PowerShell output at merge commit `e94f7c6` confirmed a clean synchronized main branch. The virtual device demo completed, handled the simulated TV outage and continued controlling the light. `python -m unittest discover -s tests -v` passed all 13 tests in 0.004 seconds. The merge preceded local testing; future phases must pass local tests and receive owner approval before merging. Physical device compatibility and final deployment acceptance tests remain pending.
