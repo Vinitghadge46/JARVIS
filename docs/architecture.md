@@ -2,7 +2,7 @@
 
 ## Current state
 
-JARVIS is at the environment and documentation phase. The workspace has a Python 3.12 virtual environment, VS Code interpreter settings, Git ignore rules, and development documentation. Application behavior, device integrations, and runtime module boundaries will be defined after reviewing the first feature.
+JARVIS has a verified virtual device foundation and a proposed interactive command engine pending local testing. Physical device integrations remain pending.
 
 | Workspace component | Role and interaction |
 | --- | --- |
@@ -58,3 +58,7 @@ Choose one concrete automation to define the inputs, expected outputs, and failu
 ## Phase 2A implementation
 
 `BaseDevice` defines identity, power and status. `VirtualDevice` implements simulated availability and common state; `VirtualTV` and `VirtualLight` add their own controls. `DeviceManager` accepts any `BaseDevice`, rejects duplicate IDs and returns registered devices. `src.main` wires the objects together without network access. This separates interface, implementation and composition. Simulated settings can be changed while powered off; offline commands fail without changing state. Status is a snapshot of last known state, not a guarantee of live physical state. Persistence, authorization, real adapters and command routing are deferred.
+
+## Phase 2B implementation
+
+Owner approved a deterministic command engine rather than an LLM or external parsing framework. `command_parser.parse_command` transforms text into a frozen `Command` dataclass without device access. `CommandDispatcher.execute` validates structured input, resolves demo aliases and explicitly routes supported actions through the existing registry; it returns a `CommandResult` with success, message and exit flag. `cli.run_cli` owns terminal input/output and injects these functions for testing. The original demo remains available. No shell execution, dynamic method lookup or external dependency is introduced. Device-specific dispatch currently uses concrete virtual classes; capability interfaces and authorization must be designed before physical or AI integrations. This phase is not a security authorization boundary. Status is last-known state; settings remain mutable while powered off as in Phase 2A.
