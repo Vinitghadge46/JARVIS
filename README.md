@@ -68,3 +68,7 @@ Scheduler console stabilization: interactive Windows terminals use nonblocking k
 ## Phase 3D: saved automation
 
 Use a fresh test database: `python -m src.scheduler_cli --db data/phase3d-test.sqlite3 --seed-demo --demo-after 10` saves Movie Mode and a one-shot light-on schedule without executing them. Then run `python -m src.scheduler_cli --db data/phase3d-test.sqlite3 --saved`. After the schedule executes, turn off light, exit, restart with --saved and verify it stays off. Saved rules activate only in explicit saved mode. Duplicate seed is rejected. Expected 85 tests. Schema upgrades to v2; back up existing databases before opening with this version. Older code cannot open v2.
+
+## Phase 3E.1 permissions
+
+Trusted Python callers label manual, automation and schedule requests. Default policy preserves existing device actions; automatic callers cannot request help/list/status/exit. An owner can inject `PermissionPolicy(automation_actions=frozenset(), schedule_actions=frozenset())` into PersistentSession to disable automatic actions without disabling manual commands. Origins are present on session events, not persisted in SQLite history yet. This is not authentication or a sandbox. Expected 94 tests.

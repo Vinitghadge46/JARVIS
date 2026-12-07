@@ -1,5 +1,6 @@
 """Run opt-in virtual automation outside synchronous event callbacks."""
 from dataclasses import dataclass
+from src.core.permissions import CommandOrigin
 from src.core.action_queue import ActionQueue
 from src.core.automation_rule import Rule, Trigger, Condition
 from src.core.condition_evaluator import conditions_match
@@ -32,7 +33,7 @@ class AutomationEngine:
             if rule.enabled and rule.trigger.matches(event):
                 self.queue.offer(rule)
 
-    def execute_text(self, text):
+    def execute_text(self, text, *, origin=CommandOrigin.MANUAL):
         if self.active:
             raise RuntimeError("Nested automation chain")
         self.queue.reset()
@@ -40,7 +41,7 @@ class AutomationEngine:
         self.event_failures = 0
         self.active = True
         try:
-            result = self.session.execute_text(text)
+            result = self.session.execute_text(text, origin=origin)
             self.event_failures += self.session.last_event_failures
             if result.should_exit or not result.ok:
                 return result
@@ -49,7 +50,7 @@ class AutomationEngine:
                 if not conditions_match(rule.conditions, self.session.manager):
                     self.outcomes.append(AutomationOutcome(rule.rule_id, "condition_skipped"))
                     continue
-                outcome = self.session.execute_text(rule.action)
+                outcome = self.session.execute_text(rule.action, origin=CommandOrigin.AUTOMATION)
                 self.event_failures += self.session.last_event_failures
                 self.outcomes.append(AutomationOutcome(rule.rule_id,
                                                        "applied" if outcome.ok else "failed"))

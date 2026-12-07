@@ -1,5 +1,6 @@
 """Restore simulated devices and persist CLI command outcomes."""
 import sqlite3
+from src.core.permissions import CommandOrigin, origin_label
 from src.core.event_bus import Event, EventBus
 from src.core.command_dispatcher import CommandDispatcher, CommandResult
 from src.core.command_parser import CommandSyntaxError, parse_command
@@ -32,16 +33,16 @@ def restore_manager(rows):
 
 
 class PersistentSession:
-    def __init__(self, store, event_bus=None):
+    def __init__(self, store, event_bus=None, policy=None):
         self.store = store
         self.manager = restore_manager(store.load())
-        self.dispatcher = CommandDispatcher(self.manager)
+        self.dispatcher = CommandDispatcher(self.manager, policy)
         self.event_bus = event_bus if event_bus is not None else EventBus()
         self.last_event_failures = 0
         self._executing = False
         self._stopped = False
 
-    def execute_text(self, text):
+    def execute_text(self, text, *, origin=CommandOrigin.MANUAL):
         if self._executing:
             return CommandResult(False, "Nested commands are not supported")
         if self._stopped:
@@ -49,14 +50,15 @@ class PersistentSession:
         self._executing = True
         self.last_event_failures = 0
         try:
-            return self._execute(text)
+            return self._execute(text, origin)
         finally:
             self._executing = False
 
     def _emit(self, event):
         self.last_event_failures += self.event_bus.publish(event)
 
-    def _execute(self, text):
+    def _execute(self, text, origin):
+        label = origin_label(origin)
         before = {d.device_id: d.status() for d in self.manager.list_devices()}
         try:
             command = parse_command(text)
@@ -65,12 +67,12 @@ class PersistentSession:
             action = "invalid"
         else:
             action = command.action
-            result = self.dispatcher.execute(command)
+            result = self.dispatcher.execute(command, origin=origin)
         try:
             self.store.record(self.manager.list_devices(), action, result.ok)
         except (sqlite3.Error, OSError):
             self._stopped = True
-            self._emit(Event("storage.failed", action, False))
+            self._emit(Event("storage.failed", action, False, origin=label))
             return CommandResult(False, "Database write failed; state may be unsaved. "
                                  "Session stopped to prevent further changes.", True)
         if result.ok:
@@ -81,8 +83,8 @@ class PersistentSession:
                                 for key in ("powered", "volume", "muted", "brightness")
                                 if key in old and key in new and old[key] != new[key])
                 if changes:
-                    self._emit(Event("device.changed", action, True, device.device_id, changes))
-        self._emit(Event("command.completed", action, result.ok))
+                    self._emit(Event("device.changed", action, True, device.device_id, changes, origin=label))
+        self._emit(Event("command.completed", action, result.ok, origin=label))
         if result.should_exit:
             self._stopped = True
         return result
