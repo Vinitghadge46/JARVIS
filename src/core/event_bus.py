@@ -12,6 +12,7 @@ class Event:
     device_id: str | None = None
     changes: tuple[tuple[str, bool | int, bool | int], ...] = ()
     timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    origin: str = "unknown"
 
 
 class EventBus:
