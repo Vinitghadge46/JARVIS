@@ -122,3 +122,7 @@ Owner Windows output at clean HEAD 11ef144 confirms 66 tests passed in 1.344 sec
 ## Phase 3C.1 — Owner verification
 
 Owner confirmed 73 tests passed in 1.515 seconds at clean HEAD 27c409b; test database ignored. Manual runs showed autonomous scheduling, orderly prompts and responses, valid commands, restored settings, Movie Mode brightness 20, TV volume 35, normal exit and interruption shutdown. Incomplete commands were rejected. Partial input preservation during notification, manual backspace and exact paste method were not conclusively demonstrated; simulated tests passed. Owner accepted remaining gaps and approved merge and Phase 3D on separate branch.
+
+## Phase 3D — Persistent automation implementation
+
+Merged approved PR6 at 2380e12. Created feature/phase-3d-persistence. Updated state_store.py with transactional v2 migration; added automation_store.py for validated rule/schedule serialization and durable claim/finish/history; integrated scheduler.py and scheduler_cli.py explicit --saved and --seed-demo modes. Added twelve tests for migration, roundtrip, disabled rules, restart, recurring cursor, interrupted claim, stale cursor, rollback, corruption, atomic seed, saved rule integration and skipped conditions. Expected 85 tests; not executed locally. Decisions: at-most-once admission, no automatic retry, coalesce overdue on explicit saved startup, add-only API, UTC microseconds, single owner. Verify migration, saved mode restart and history before merge. No hardware or dependencies.
