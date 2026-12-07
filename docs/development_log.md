@@ -72,3 +72,15 @@ Review and approve the setup phase. At the next phase, choose one small automati
 ## Phase 2A — Virtual device foundation
 
 The initial Git commit and public GitHub repository were verified. The Windows Codex command runner remained blocked before execution; development moved to a GitHub feature branch. Added an abstract device contract, in-memory TV and light implementations, a registry, deterministic demo and standard-library unit tests. Physical discovery remains pending; see `tv_compatibility.md`. No real device was contacted. No local execution or Windows test result is claimed here. Run `python -m unittest discover -s tests -v` and `python -m src.main` before merging. Next: owner review and local verification.
+
+## Phase 2A — Local verification
+
+Owner-provided Windows PowerShell output at merge commit `e94f7c6` confirmed a clean synchronized main branch. The virtual device demo completed, handled the simulated TV outage and continued controlling the light. `python -m unittest discover -s tests -v` passed all 13 tests in 0.004 seconds. The merge preceded local testing; future phases must pass local tests and receive owner approval before merging. Physical device compatibility and final deployment acceptance tests remain pending.
+
+## Phase 2B — Deterministic command engine
+
+Created a feature branch from the verified Phase 2A merge. Added `src/core/command_parser.py`, `src/core/command_dispatcher.py`, `src/cli.py` and three corresponding test files. Updated README and architecture. The parser uses an explicit grammar and immutable dataclasses; the dispatcher validates direct structured commands and allowlists actions; the CLI injects input/output for tests. Added 13 test methods covering parsing, validation, dispatch, offline isolation, recovery and CLI lifecycle. Existing 13 tests remain unchanged. GitHub connector operations created the branch and committed files; no local Windows commands were executed by the connector. Public-safe demo identifiers only. Local verification pending: `python -m src.main`, `python -m unittest discover -s tests -v`, `python -m src.cli`. Do not merge until local tests pass and the owner approves. Persistence, physical adapters and authorization remain pending.
+
+## Phase 2B — Local verification
+
+Owner-provided Windows output at `c43e5c9` confirms all 26 tests passed in 0.006 seconds (13 existing, 5 parser, 6 dispatcher, 2 CLI). Original demo completed with offline isolation. Interactive list, invalid volume rejection with unchanged state, valid volume, power, mute/unmute, unknown device, unsupported command, uppercase input and exit passed. Interactive light controls were not manually exercised; automated tests covered them. Owner approved merge after verification. Only documentation changes follow the tested commit before merge.
