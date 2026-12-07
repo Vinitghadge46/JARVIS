@@ -9,6 +9,7 @@ from pathlib import Path
 from src.core.automation_engine import AutomationEngine, movie_mode_rule
 from src.core.scheduler import Schedule, Scheduler
 from src.core.state_store import StateStore
+from src.core.automation_store import AutomationStore
 from src.core.persistent_session import PersistentSession
 
 
@@ -161,19 +162,43 @@ def read_commands(commands, acknowledged, stopped, read=input):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path("data/jarvis.sqlite3"))
-    parser.add_argument("--demo-after", type=int, required=True)
+    parser.add_argument("--demo-after", type=int)
+    parser.add_argument("--saved", action="store_true")
+    parser.add_argument("--seed-demo", action="store_true")
     parser.add_argument("--movie-mode", action="store_true")
     args = parser.parse_args()
-    if not 1 <= args.demo_after <= 86400:
+    if args.saved == (args.demo_after is not None) and not args.seed_demo:
+        parser.error("Choose --saved or --demo-after")
+    if args.seed_demo and (args.saved or args.demo_after is None or args.movie_mode):
+        parser.error("--seed-demo requires --demo-after only")
+    if args.saved and args.movie_mode:
+        parser.error("Saved mode uses saved rules only")
+    if args.demo_after is not None and not 1 <= args.demo_after <= 86400:
         parser.error("--demo-after must be 1 to 86400 seconds")
     try:
         session = PersistentSession(StateStore(args.db))
     except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
         print("JARVIS: Cannot open or restore database. Existing data was not reset.")
         return 1
-    engine = AutomationEngine(session, [movie_mode_rule()] if args.movie_mode else [])
-    scheduler = Scheduler(engine, [Schedule("demo-light-on",
-        datetime.now(timezone.utc) + timedelta(seconds=args.demo_after), "turn on light")])
+    store = AutomationStore(session.store)
+    try:
+        if args.seed_demo:
+            store.seed_demo(movie_mode_rule(), Schedule("saved-light-on",
+                datetime.now(timezone.utc) + timedelta(seconds=args.demo_after), "turn on light"))
+            print("JARVIS: Saved demo definitions. Start with --saved to enable.")
+            return 0
+        if args.saved:
+            rules = store.rules()
+            schedules = [s for s, _ in store.schedules()]
+            engine = AutomationEngine(session, rules)
+            scheduler = Scheduler(engine, schedules, store=store)
+        else:
+            engine = AutomationEngine(session, [movie_mode_rule()] if args.movie_mode else [])
+            scheduler = Scheduler(engine, [Schedule("demo-light-on",
+                datetime.now(timezone.utc) + timedelta(seconds=args.demo_after), "turn on light")])
+    except (sqlite3.Error, OSError, ValueError, KeyError, TypeError, OverflowError):
+        print("JARVIS: Cannot restore or save automation definitions. No actions executed.")
+        return 1
     stopped = threading.Event()
     acknowledged = threading.Event()
     try:
