@@ -72,3 +72,7 @@ Use a fresh test database: `python -m src.scheduler_cli --db data/phase3d-test.s
 ## Phase 3E.1 permissions
 
 Trusted Python callers label manual, automation and schedule requests. Default policy preserves existing device actions; automatic callers cannot request help/list/status/exit. An owner can inject `PermissionPolicy(automation_actions=frozenset(), schedule_actions=frozenset())` into PersistentSession to disable automatic actions without disabling manual commands. Origins are present on session events, not persisted in SQLite history yet. This is not authentication or a sandbox. Expected 94 tests.
+
+## Phase 3E.2 device safety
+
+Inject `DeviceSafetyPolicy((DeviceLimits("demo-tv", max_volume=70, automatic_max_volume=40),))` as `safety_policy=` on PersistentSession (classes in `src.core.safety_policy`). Use canonical registered IDs, not aliases. Limits are inclusive and apply to requested volume/brightness changes; automatic protection blocks all automatic mutations. Manual commands still obey absolute limits. Default empty policy preserves behavior. Policies are not persisted or exposed by CLI yet. Existing restored settings are not clamped; this is command-time validation, not a physical safety interlock. Expected 106 tests.
