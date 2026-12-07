@@ -1,6 +1,7 @@
 """Explicitly route validated commands to registered virtual devices."""
 from dataclasses import dataclass
 import json
+from src.core.permissions import CommandOrigin, PermissionPolicy
 from src.core.command_parser import Command
 from src.core.device_manager import DeviceManager
 from src.devices.base_device import DeviceOfflineError
@@ -28,11 +29,14 @@ class CommandResult:
 class CommandDispatcher:
     """Execute allowlisted actions; no dynamic method or shell execution."""
 
-    def __init__(self, manager: DeviceManager):
+    def __init__(self, manager: DeviceManager, policy=None):
         self._manager = manager
+        self._policy = policy if policy is not None else PermissionPolicy()
 
-    def execute(self, command: Command) -> CommandResult:
+    def execute(self, command: Command, *, origin=CommandOrigin.MANUAL) -> CommandResult:
         action, target, value = command.action, command.target, command.value
+        if not self._policy.allows(origin, action):
+            return CommandResult(False, "Permission denied")
         if action in ("help", "list", "exit"):
             if target is not None or value is not None:
                 return CommandResult(False, "Unexpected command arguments")
