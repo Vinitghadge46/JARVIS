@@ -33,10 +33,10 @@ def restore_manager(rows):
 
 
 class PersistentSession:
-    def __init__(self, store, event_bus=None, policy=None):
+    def __init__(self, store, event_bus=None, policy=None, safety_policy=None):
         self.store = store
         self.manager = restore_manager(store.load())
-        self.dispatcher = CommandDispatcher(self.manager, policy)
+        self.dispatcher = CommandDispatcher(self.manager, policy, safety_policy)
         self.event_bus = event_bus if event_bus is not None else EventBus()
         self.last_event_failures = 0
         self._executing = False
