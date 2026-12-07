@@ -62,3 +62,23 @@ class DeviceSafetyPolicy:
                     return "Automatic brightness limit exceeded"
             break
         return None
+
+    def activation_denial_reason(self, device_id, snapshot, fields):
+        """Check existing absolute settings before a power-on request.
+
+        Fields identify the numeric capabilities of the registered device.
+        No state is changed and automatic-only limits are not applied here.
+        """
+        for limits in self.limits:
+            if limits.device_id != device_id:
+                continue
+            for field in fields:
+                maximum = {"volume": limits.max_volume,
+                           "brightness": limits.max_brightness}[field]
+                value = snapshot.get(field)
+                if type(value) is not int or not 0 <= value <= 100:
+                    return "Cannot verify existing " + field
+                if value > maximum:
+                    return "Existing " + field + " exceeds absolute limit"
+            break
+        return None
