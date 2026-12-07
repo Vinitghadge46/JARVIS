@@ -100,3 +100,5 @@ Merged Phase 2C after owner approval and created a separate feature branch. Adde
 ## Phase 3A — Local functional verification
 
 Owner-provided Windows output confirms 46 tests passed in 0.704 seconds (34 regression and 12 event tests). Original demo passed with offline isolation. Manual trace showed nine command completions (eight successful, one invalid) and four device changes. Repeated volume 7 produced no device-change event; volume 150 was rejected. Restart restored TV power on, volume 7, unmuted, and light power on, brightness 75, without startup change events. Manual status and unsupported text checks were not supplied; automated coverage passed. Local branch, commit and clean-tree confirmation remain pending. Expected tested code revision is `1dfb1de`; owner approval is conditional on confirming that revision. This documentation-only commit records evidence without merging.
+
+Owner subsequently confirmed local branch `feature/phase-3a-event-bus`, tested HEAD `1dfb1de`, clean working tree and ignored test database. Conditional merge approval is satisfied; subsequent commits are documentation only.
