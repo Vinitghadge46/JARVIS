@@ -26,6 +26,20 @@ class AutomationStore:
             db.execute("INSERT INTO automation_rules VALUES (?, ?)",
                        (rule.rule_id, json.dumps(asdict(rule))))
 
+    def seed_demo(self, rule, schedule):
+        """Insert both demo definitions atomically; never overwrite existing IDs."""
+        if not isinstance(rule, Rule) or not isinstance(schedule, Schedule):
+            raise ValueError("Invalid definitions")
+        data = asdict(schedule)
+        data["first"] = stamp(schedule.first)
+        data["interval"] = (schedule.interval // timedelta(microseconds=1)
+                            if schedule.interval is not None else None)
+        with closing(self.store.connect()) as db, db:
+            db.execute("INSERT INTO automation_rules VALUES (?, ?)",
+                       (rule.rule_id, json.dumps(asdict(rule))))
+            db.execute("INSERT INTO schedules VALUES (?, ?, ?)",
+                       (schedule.schedule_id, json.dumps(data), stamp(schedule.first)))
+
     def rules(self):
         with closing(self.store.connect()) as db:
             rows = db.execute("SELECT rule_id, definition FROM automation_rules ORDER BY rowid").fetchall()
