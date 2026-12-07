@@ -110,3 +110,7 @@ Confirmed Phase 3A tested revision and merged after conditional owner approval. 
 ## Phase 3B — Owner verification
 
 Owner confirmed 56 tests passed in 0.981 seconds, including ten automation tests. Local HEAD a8450e0 on feature/phase-3b-automation was clean and test database ignored. Manual fallback without movie mode retained brightness 85 after TV power-on; restored state and event tracing worked. Enabled movie mode manual transcript and original demo output were not supplied. Owner explicitly approved merge and standard-library Phase 3C scheduler on a separate branch.
+
+## Phase 3C — Local scheduling
+
+Merged approved Phase 3B after recording verification. Added scheduler.py, scheduler_cli.py and test_scheduler.py. Standard-library UTC scheduling, injected clock, one-time and fixed interval schedules, in-process duplicate prevention, coalesced missed intervals, optional conditions and existing automation engine integration. Ten new tests cover timing, recurrence, backward clock, integration, conditions, failure isolation, storage stop, timezone conversion, validation and CLI exit. Expected 66 tests; not executed locally. Verify full suite and idle demo before merge. Decisions: 200 ms idle poll, 32 input queue slots, explicit one-shot demo, no persistent schedules or calendar recurrence. No hardware or external dependencies.
