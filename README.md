@@ -1,6 +1,6 @@
 # JARVIS
 
-JARVIS is a project to build a fully independent, local-first intelligent home automation system and teach its owner the complete engineering process from the bottom up. This workspace is at the development environment and documentation phase. The first application feature and its architecture will be chosen at phase review.
+JARVIS is a project to build a fully independent, local-first intelligent home automation system and teach its owner the complete engineering process from the bottom up. Phase 2A virtual devices passed local testing; Phase 2B adds an interactive command engine pending local verification.
 
 ## What JARVIS must deliver
 
@@ -14,7 +14,7 @@ Project completion requires passing all six [acceptance tests](docs/architecture
 
 These steps are for development. The deployed application will have its own startup mechanism.
 
-Open `D:\Vinit\VsCode\JARVIS` as a folder in VS Code. The Python workspace setting points to `.venv/Scripts/python.exe`. A virtual environment gives the project its own packages so its dependencies can be managed independently of the base Python installation.
+Open your local JARVIS repository folder in VS Code. The Python workspace setting points to `.venv/Scripts/python.exe`. A virtual environment gives the project its own packages so its dependencies can be managed independently of the base Python installation.
 
 From PowerShell in the project folder, run the following checks. The first command reports the Python version. The second reports the version and installation path of pip, the Python package installer. The third checks the installed packages for dependency conflicts. Each command starts the virtual environment's interpreter directly, so no activation script is needed.
 
@@ -42,3 +42,7 @@ The configured environment uses Python 3.12.10. Git is installed, and `.gitignor
 ## Phase 2A: virtual devices
 
 From the repository root, run `python -m src.main` and `python -m unittest discover -s tests -v` using the project interpreter. No third-party packages are needed. The demo registers a virtual TV and light, changes their state, simulates a TV outage and continues controlling the light. State is in memory only. Use feature branches and review tests before merging; GitHub is not needed at runtime.
+
+## Phase 2B: interactive command engine
+
+Run `python -m src.cli` using the project interpreter from the repository root. The original `python -m src.main` demo remains unchanged. Type `help`, `list`, `status tv`, `turn on tv`, `set tv volume 45`, `mute tv`, `unmute tv`, `turn on light`, `set light brightness 70`, or `exit`. Commands are case-insensitive and whitespace-tolerant. Values are integers from 0 to 100. Unknown commands and offline devices produce errors without ending the session. State is in memory only. Run `python -m unittest discover -s tests -v` before approving a merge.
