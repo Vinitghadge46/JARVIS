@@ -106,3 +106,7 @@ Owner subsequently confirmed local branch `feature/phase-3a-event-bus`, tested H
 ## Phase 3B — Structured automation
 
 Confirmed Phase 3A tested revision and merged after conditional owner approval. Created separate feature branch. Added automation_rule, condition_evaluator, action_queue, automation_engine and test_automation modules; updated persistent CLI and documentation. Implemented immutable validated ECA rules, FIFO draining outside callbacks, condition rechecks, per-chain rule deduplication and admission limit, failure reporting and opt-in movie mode. Ten new tests cover success, persistence, false conditions, disabled rules, invalid/idempotent commands, loops, limits, action failure, validation, ordering and chain reset. 56 tests expected; local execution pending. GitHub connector created commits, no local commands executed. Verify full suite, original demo, and movie mode enabled/disabled before merge. No new dependencies or hardware access. Rules remain in memory; no scheduler or durable automation history.
+
+## Phase 3B — Owner verification
+
+Owner confirmed 56 tests passed in 0.981 seconds, including ten automation tests. Local HEAD a8450e0 on feature/phase-3b-automation was clean and test database ignored. Manual fallback without movie mode retained brightness 85 after TV power-on; restored state and event tracing worked. Enabled movie mode manual transcript and original demo output were not supplied. Owner explicitly approved merge and standard-library Phase 3C scheduler on a separate branch.
