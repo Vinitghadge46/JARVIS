@@ -98,11 +98,17 @@ class WindowsConsole:
                 if self.buffer:
                     self.buffer = self.buffer[:-1]
                     self.write("\b \b")
+            elif char.isprintable() and not char.isascii():
+                self.discarding = True
+                self.buffer = ""
+                self.write("\nJARVIS: Error: Only ASCII commands supported.\n")
+                self.prompt_visible = False
+                return None
             elif char.isascii() and char.isprintable():
                 # Keep the editable line bounded; reject rather than truncate.
                 if len(self.buffer) >= 256:
                     self.buffer = ""
-                    self.write("\n")
+                    self.write("\nJARVIS: Error: Command too long.\n")
                     self.prompt_visible = False
                     # Discard the remainder of this line on later polls.
                     self.discarding = True
