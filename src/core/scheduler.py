@@ -1,5 +1,6 @@
 """Single-owner polling scheduler; UTC instants, no background device writes."""
 import sqlite3
+from src.core.permissions import CommandOrigin
 from dataclasses import dataclass
 from datetime import datetime, timezone, timedelta
 from src.core.command_parser import parse_command
@@ -91,7 +92,7 @@ class Scheduler:
                     status = "condition_skipped"
                     stop = False
                 else:
-                    result = self.engine.execute_text(s.action)
+                    result = self.engine.execute_text(s.action, origin=CommandOrigin.SCHEDULE)
                     status = "applied" if result.ok else "failed"
                     if any(o.status == "failed" for o in self.engine.outcomes):
                         status = "partial_failure" if result.ok else "failed"
