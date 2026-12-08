@@ -72,3 +72,7 @@ Use a fresh test database: `python -m src.scheduler_cli --db data/phase3d-test.s
 ## Phase 3E.1 permissions
 
 Trusted Python callers label manual, automation and schedule requests. Default policy preserves existing device actions; automatic callers cannot request help/list/status/exit. An owner can inject `PermissionPolicy(automation_actions=frozenset(), schedule_actions=frozenset())` into PersistentSession to disable automatic actions without disabling manual commands. Origins are present on session events, not persisted in SQLite history yet. This is not authentication or a sandbox. Expected 94 tests.
+
+## Phase 1 hardware discovery
+
+Owner experiments verified local Sony BRAVIA KDL-50W800D power, mute and relative volume control with a connected soundbar, including WAN-disconnected operation. See [compatibility](docs/tv_compatibility.md) and [test evidence](docs/hardware_test_report.md). External numerical volume is not reliably readable or settable by the tested interface. Python adapter and physical safety integration remain pending; current CLI controls virtual devices only. Full release acceptance tests remain pending.
