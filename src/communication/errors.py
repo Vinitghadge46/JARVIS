@@ -26,3 +26,19 @@ class HTTPStatusError(TransportError):
     def __init__(self, status: int):
         self.status = status
         super().__init__(f"HTTP request rejected (status {status})")
+
+
+class ProtocolError(Exception):
+    """Base class for protocol-level failures."""
+
+
+class InvalidResponse(ProtocolError):
+    """Response violates the expected protocol contract."""
+
+
+class RPCError(ProtocolError):
+    """Device reported a valid application-level error."""
+
+    def __init__(self, code: int):
+        self.code = code
+        super().__init__(f"Device rejected RPC request (code {code})")
