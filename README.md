@@ -76,3 +76,7 @@ Trusted Python callers label manual, automation and schedule requests. Default p
 ## Phase 1 hardware discovery
 
 Owner experiments verified local Sony BRAVIA KDL-50W800D power, mute and relative volume control with a connected soundbar, including WAN-disconnected operation. See [compatibility](docs/tv_compatibility.md) and [test evidence](docs/hardware_test_report.md). External numerical volume is not reliably readable or settable by the tested interface. Python adapter and physical safety integration remain pending; current CLI controls virtual devices only. Full release acceptance tests remain pending.
+
+## Phase 1.13A — HTTP transport
+
+The standalone `src.communication.http_transport.HTTPTransport` accepts a trusted private IPv4 address and runtime PSK, sends direct HTTP POST requests and returns status/body. No physical CLI integration yet. Run `python -m unittest discover -s tests -p test_http_transport.py -v` (14 expected), then the full suite (108 expected). No new packages. Never use real credentials in tests or logs.

@@ -146,3 +146,11 @@ Owner resumed Phase 1 using PowerShell ping, Test-NetConnection, Invoke-WebReque
 ### Phase 1.12 owner verification
 
 Owner tested revision 57d10df on Windows: 94 tests in 1.617 seconds, OK, exit code 0; original virtual demo passed including failure isolation. Git diff showed five documentation files only (+68/-4), branch synchronized and clean; config/local/tv.json ignored. Owner subsequently confirmed documentation review and explicitly approved PR #10 merge. No physical runtime changes or additional hardware tests in this phase.
+
+## Phase 1.13A — Local HTTP transport
+
+Owner approved separate branch from merged main 4d37541, standard library only. Inspected AGENTS, README, architecture, compatibility and log; created communication package, errors, HTTP transport and 14 mock-based tests via GitHub connector. Selected urllib.request for no added dependencies; RFC 1918 literals, fixed port, strict paths/header values, no proxy/redirect/retry, bounded socket timeout and response bytes, sanitized failures. HTTP 200 is transport success only. No physical requests or existing engine changes. Tests cover address/config validation, request contract, SOAP header, response limits, HTTP errors, network/timeout/read failure and opener configuration. Expected 14 independent and 108 total tests; execution pending owner Windows verification. No total wall-clock deadline, encryption, network sandbox, live redirect test or protocol parsing. Next: owner verification and review, then JSON-RPC phase after approval.
+
+### Phase 1.13A owner verification
+
+Owner verified revision a76c645 on Windows Python 3.12.10: 14 transport tests in 0.298 seconds and 108 total tests in 1.927 seconds, both OK with exit code 0. Manual private IPv4 acceptance, public IP and URL rejection, transport construction and original virtual demo passed. Seven files, 301 insertions before this log update; private configuration ignored, branch synchronized and clean. Owner confirmed source review and approved PR #11 merge. Live network verification and total wall-clock deadline remain outstanding; no physical requests performed.
