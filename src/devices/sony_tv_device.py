@@ -6,11 +6,11 @@ from src.communication.errors import InvalidResponse, ProtocolError, TransportEr
 from src.communication.sony_tv import UnsupportedTVOperation
 from src.core.command_outcome import CommandOutcome
 from .base_device import BaseDevice
-from .capabilities import MuteControl, RelativeVolumeControl
+from .capabilities import MuteControl, RelativeVolumeControl, PhysicalStateReader
 from .device_state import Observation, StateQuality
 
 
-class SonyTVDevice(BaseDevice, MuteControl, RelativeVolumeControl):
+class SonyTVDevice(BaseDevice, MuteControl, RelativeVolumeControl, PhysicalStateReader):
     """Cache TV-reported state; never infer external audio volume."""
 
     def __init__(self, device_id, name, controller, *, clock=monotonic, max_age=10):
