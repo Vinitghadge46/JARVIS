@@ -11,7 +11,7 @@ from src.devices.virtual_light import VirtualLight
 
 def restore_manager(rows):
     """Rebuild only supported virtual device types; never contact hardware."""
-    manager = DeviceManager()
+    manager = DeviceManager(virtual_only=True)
     if not rows:
         manager.register(VirtualTV("demo-tv", "Virtual TV"))
         manager.register(VirtualLight("demo-light", "Virtual Light"))
