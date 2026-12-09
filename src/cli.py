@@ -1,5 +1,7 @@
 """Interactive terminal adapter for the deterministic command engine."""
 import argparse
+import sys
+from src.core.hardware_policy import HardwarePolicy
 from src.communication.device_config import DeviceConfigError
 from src.sony_tv_console import open_controller
 from src.devices.sony_tv_device import SonyTVDevice
@@ -10,15 +12,18 @@ from src.devices.virtual_tv import VirtualTV
 from src.devices.virtual_light import VirtualLight
 
 
-def build_dispatcher(*, sony_tv=False) -> CommandDispatcher:
+def build_dispatcher(*, sony_tv=False, allow_mutations=False) -> CommandDispatcher:
     if type(sony_tv) is not bool:
         raise ValueError("Invalid physical registration option")
+    policy = HardwarePolicy(allow_mutations)
+    if allow_mutations and not sony_tv:
+        raise ValueError("Physical registration required")
     manager = DeviceManager()
     manager.register(VirtualTV("demo-tv", "Virtual TV"))
     manager.register(VirtualLight("demo-light", "Virtual Light"))
     if sony_tv:
         manager.register(SonyTVDevice("sony-tv", "Sony TV", open_controller()))
-    return CommandDispatcher(manager, allow_physical_reads=sony_tv)
+    return CommandDispatcher(manager, allow_physical_reads=sony_tv, hardware_policy=policy)
 
 
 def run_cli(dispatcher: CommandDispatcher, read=input, write=print) -> None:
@@ -35,7 +40,13 @@ def run_cli(dispatcher: CommandDispatcher, read=input, write=print) -> None:
         except CommandSyntaxError as error:
             write(f"JARVIS: Error: {error}")
             continue
-        result = dispatcher.execute(command)
+        def confirm():
+            write("Warning: audio may become loud; absolute volume is unknown. Check the physical device first.")
+            try:
+                return read("Type CONFIRM to execute this operation: ") == "CONFIRM"
+            except (EOFError, KeyboardInterrupt):
+                return False
+        result = dispatcher.execute(command, confirm=confirm)
         prefix = "JARVIS: " if result.ok else "JARVIS: Error: "
         write(prefix + result.message)
         if result.should_exit:
@@ -45,9 +56,12 @@ def run_cli(dispatcher: CommandDispatcher, read=input, write=print) -> None:
 def main(argv=None):
     parser = argparse.ArgumentParser(description="JARVIS interactive CLI")
     parser.add_argument("--sony-tv", action="store_true", help="Register Sony TV for read-only status")
+    parser.add_argument("--allow-mutations", action="store_true", help="Enable supervised physical mutations")
     args = parser.parse_args(argv)
+    if args.allow_mutations and (not args.sony_tv or not sys.stdin.isatty() or not sys.stdout.isatty()):
+        parser.error("--allow-mutations requires --sony-tv and an interactive terminal")
     try:
-        dispatcher = build_dispatcher(sony_tv=args.sony_tv)
+        dispatcher = build_dispatcher(sony_tv=args.sony_tv, allow_mutations=args.allow_mutations)
     except DeviceConfigError:
         print("JARVIS: Local TV configuration is missing, unreadable, or invalid. Start without --sony-tv for virtual control.")
         return 1
