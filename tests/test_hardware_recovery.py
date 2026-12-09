@@ -105,3 +105,36 @@ class RecoveryTests(unittest.TestCase):
         self.path.unlink()
         self.assertTrue(self.store.blocked())
         self.assertFalse(self.execute("volume down sony-tv").ok)
+
+    def test_unexpected_mutation_exception_is_unknown(self):
+        self.assertTrue(self.recover().ok)
+        self.controller.change_volume.side_effect = RuntimeError("private detail")
+        result = self.execute("volume down sony-tv")
+        self.assertIs(result.outcome, CommandOutcome.UNKNOWN)
+        self.assertNotIn("private detail", result.message)
+        self.assertTrue(self.store.blocked())
+
+    def test_expired_recovery_confirmation(self):
+        from src.devices.sony_tv_device import SonyTVDevice
+        now = [100]
+        device = SonyTVDevice("sony-tv", "Sony TV", self.controller,
+                              clock=lambda: now[0], recovery_store=self.store)
+        def confirm(snapshot):
+            now[0] += 11
+            return True
+        self.assertFalse(device.recover(confirm))
+        self.assertTrue(self.store.blocked())
+        self.controller.set_power.assert_not_called()
+
+    def test_pending_write_failure_prevents_mutation(self):
+        self.assertTrue(self.recover().ok)
+        with patch.object(HardwareRecoveryStore, "mark_pending", side_effect=RecoveryError()):
+            self.assertIs(self.execute("volume down sony-tv").outcome, CommandOutcome.REJECTED)
+        self.controller.change_volume.assert_not_called()
+
+    def test_clear_failure_after_mutation_is_unknown(self):
+        self.assertTrue(self.recover().ok)
+        with patch.object(HardwareRecoveryStore, "clear", side_effect=RecoveryError()):
+            self.assertIs(self.execute("volume down sony-tv").outcome, CommandOutcome.UNKNOWN)
+        self.assertTrue(self.store.blocked())
+        self.controller.change_volume.assert_called_once_with("down")
