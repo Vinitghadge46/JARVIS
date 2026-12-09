@@ -80,3 +80,7 @@ Owner experiments verified local Sony BRAVIA KDL-50W800D power, mute and relativ
 ## Phase 1.13A — HTTP transport
 
 The standalone `src.communication.http_transport.HTTPTransport` accepts a trusted private IPv4 address and runtime PSK, sends direct HTTP POST requests and returns status/body. No physical CLI integration yet. Run `python -m unittest discover -s tests -p test_http_transport.py -v` (14 expected), then the full suite (108 expected). No new packages. Never use real credentials in tests or logs.
+
+## Phase 1.13B — Sony JSON-RPC
+
+`SonyJsonRpcClient(transport).call(service, method, params=None, version="1.0")` returns a validated Sony result array. Supports system/audio and versions 1.0–1.2; no physical CLI integration. Run `python -m unittest discover -s tests -p test_json_rpc.py -v` (32 expected), then the full suite (140 expected). Tests use mocked transport, no credentials or network.
