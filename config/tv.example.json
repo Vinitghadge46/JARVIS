@@ -1,0 +1,5 @@
+{
+  "host": "REPLACE_WITH_PRIVATE_IPV4",
+  "psk": "REPLACE_WITH_TV_PSK",
+  "timeout": 5
+}

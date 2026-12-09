@@ -84,3 +84,14 @@ The standalone `src.communication.http_transport.HTTPTransport` accepts a truste
 ## Phase 1.13B — Sony JSON-RPC
 
 `SonyJsonRpcClient(transport).call(service, method, params=None, version="1.0")` returns a validated Sony result array. Supports system/audio and versions 1.0–1.2; no physical CLI integration. Run `python -m unittest discover -s tests -p test_json_rpc.py -v` (32 expected), then the full suite (140 expected). Tests use mocked transport, no credentials or network.
+
+## Sony TV communication and supervised testing
+
+Python 3.12 and its standard library are sufficient. Copy `config/tv.example.json` into the ignored `config/local/tv.json` and edit the private copy. Keep actual addresses and the PSK out of Git and terminal output. The [supervised test runbook](docs/sony_tv_manual_test.md) shows how to verify the ignore rule and how to run the read-only diagnostic or explicit manual control after owner approval. The TV API uses direct LAN HTTP. Relative volume remains an acknowledged command with physical feedback from the owner. Numeric external soundbar volume is unavailable.
+
+Run `python -m unittest discover -s tests -v` and `python -m src.main` using the project interpreter for the automated suite and virtual demo. Both run independently of the TV and private configuration.
+
+
+### Supervised Python hardware verification — 2026-12-09
+
+Owner verification passed: 176 automated tests, virtual demo, supervised physical TV/audio control, five-minute standby recovery, manual remote coexistence, cross-room diagnostics and offline physical control. See [the detailed verification record](docs/sony_tv_manual_test.md). Extended terrace reliability testing is deferred. Physical adapter integration, hardware safety/permissions and full standalone deployment acceptance remain pending. No runtime code changed during documentation finalization.
