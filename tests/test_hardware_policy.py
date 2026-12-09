@@ -1,4 +1,7 @@
 import unittest
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from src.core.hardware_recovery import HardwareRecoveryStore
 from unittest.mock import Mock, patch
 
 from src.cli import build_dispatcher, main, run_cli
@@ -15,8 +18,12 @@ class HardwareTests(unittest.TestCase):
         self.controller = Mock(spec=SonyTVController)
         self.controller.power_status.return_value = "active"
         self.controller.audio_information.return_value = AudioInformation("external audio system", False)
+        folder = self.enterContext(TemporaryDirectory())
+        store = HardwareRecoveryStore(Path(folder) / 'safety.sqlite3')
+        with store.guard():
+            store.clear()
         with patch("src.cli.open_controller", return_value=self.controller):
-            self.dispatcher = build_dispatcher(sony_tv=True, allow_mutations=True)
+            self.dispatcher = build_dispatcher(sony_tv=True, allow_mutations=True, recovery_store=store)
 
     def execute(self, text, **kwargs):
         return self.dispatcher.execute(parse_command(text), **kwargs)
