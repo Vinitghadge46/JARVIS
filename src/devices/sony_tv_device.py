@@ -1,0 +1,115 @@
+"""Physical Sony adapter. Not registered by any application entry point yet."""
+from math import isfinite
+from time import monotonic
+
+from src.communication.errors import InvalidResponse, ProtocolError, TransportError
+from src.communication.sony_tv import UnsupportedTVOperation
+from src.core.command_outcome import CommandOutcome
+from .base_device import BaseDevice
+from .capabilities import MuteControl, RelativeVolumeControl
+from .device_state import Observation, StateQuality
+
+
+class SonyTVDevice(BaseDevice, MuteControl, RelativeVolumeControl):
+    """Cache TV-reported state; never infer external audio volume."""
+
+    def __init__(self, device_id, name, controller, *, clock=monotonic, max_age=10):
+        super().__init__(device_id, name)
+        if (type(max_age) not in (int, float) or not 0 < max_age <= 3600
+                or not isfinite(max_age) or not callable(clock)):
+            raise ValueError("Invalid observation configuration")
+        self._controller = controller
+        self._clock = clock
+        self._max_age = max_age
+        self._fields = {key: Observation() for key in
+                        ("online", "powered", "muted", "audio_output")}
+        self._fields["volume"] = Observation(StateQuality.UNSUPPORTED)
+        self._uncertain = False
+
+    def status(self):
+        now = self._clock()
+        fields = {key: value.snapshot(now, self._max_age)
+                  for key, value in self._fields.items()}
+        return {"device_id": self.device_id, "name": self.name,
+                "kind": "physical", "observations": fields,
+                "mutation_blocked": self._uncertain,
+                **{key: field["value"] for key, field in fields.items()}}
+
+    def _invalidate(self):
+        self._fields = {key: value.invalidate()
+                        for key, value in self._fields.items()}
+
+    def _observe(self, key, value):
+        self._fields[key] = Observation.observed(value, self._clock())
+
+    def _read_power(self):
+        state = self._controller.power_status()
+        if type(state) is not str or state not in ("active", "standby"):
+            raise InvalidResponse("Invalid reported power")
+        self._observe("powered", state == "active")
+        self._observe("online", True)
+        return state == "active"
+
+    def _read_audio(self):
+        audio = self._controller.audio_information()
+        if (type(audio.output) is not str or audio.output not in
+                ("external audio system", "TV speakers", "unrecognized output")
+                or (audio.muted is not None and type(audio.muted) is not bool)):
+            raise InvalidResponse("Invalid reported audio")
+        self._observe("audio_output", audio.output)
+        if audio.muted is None:
+            self._fields["muted"] = self._fields["muted"].invalidate()
+        else:
+            self._observe("muted", audio.muted)
+        self._observe("online", True)
+        return audio.muted
+
+    def refresh_status(self):
+        """Explicit read only; failed refresh never claims current state."""
+        self._invalidate()
+        try:
+            self._read_power()
+            self._read_audio()
+        except (TransportError, ProtocolError):
+            self._invalidate()
+            raise
+        return self.status()
+
+    def _mutate(self, operation, value, readback=None):
+        if self._uncertain:
+            return CommandOutcome.REJECTED
+        self._invalidate()
+        try:
+            operation(value)
+        except UnsupportedTVOperation:
+            return CommandOutcome.REJECTED
+        except (TransportError, ProtocolError):
+            self._uncertain = True
+            return CommandOutcome.UNKNOWN
+        if readback is None:
+            return CommandOutcome.ACKNOWLEDGED
+        try:
+            observed = readback()
+        except (TransportError, ProtocolError):
+            self._invalidate()
+            self._uncertain = True
+            return CommandOutcome.ACKNOWLEDGED
+        if observed is value:
+            return CommandOutcome.VERIFIED
+        self._uncertain = True
+        return CommandOutcome.ACKNOWLEDGED
+
+    def set_power(self, enabled):
+        if type(enabled) is not bool:
+            raise ValueError("Power must be a boolean")
+        return self._mutate(self._controller.set_power, enabled, self._read_power)
+
+    def set_muted(self, muted):
+        if type(muted) is not bool:
+            raise ValueError("Mute must be a boolean")
+        return self._mutate(self._controller.set_muted, muted, self._read_audio)
+
+    def change_volume(self, direction):
+        if type(direction) is not str or direction not in ("up", "down"):
+            raise ValueError("Expected up or down")
+        return self._mutate(self._controller.change_volume, direction)
