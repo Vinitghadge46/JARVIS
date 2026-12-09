@@ -1,4 +1,7 @@
 import unittest
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from src.core.hardware_recovery import HardwareRecoveryStore
 from unittest.mock import Mock
 
 from src.communication.errors import TransportTimeout
@@ -17,7 +20,11 @@ class SonyDeviceTests(unittest.TestCase):
         self.controller = Mock(spec=SonyTVController)
         self.controller.power_status.return_value = "active"
         self.controller.audio_information.return_value = AudioInformation("external audio system", False)
-        self.device = SonyTVDevice("sony", "Sony TV", self.controller, clock=lambda: self.now)
+        folder = self.enterContext(TemporaryDirectory())
+        store = HardwareRecoveryStore(Path(folder) / 'safety.sqlite3')
+        with store.guard():
+            store.clear()
+        self.device = SonyTVDevice("sony", "Sony TV", self.controller, clock=lambda: self.now, recovery_store=store)
 
     def test_initial_state_no_io(self):
         state = self.device.status()
