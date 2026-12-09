@@ -2,7 +2,10 @@
 from .base_device import VirtualDevice
 
 
-class VirtualTV(VirtualDevice):
+from .capabilities import AbsoluteVolumeControl, MuteControl
+
+
+class VirtualTV(VirtualDevice, AbsoluteVolumeControl, MuteControl):
     def __init__(self, device_id: str, name: str):
         super().__init__(device_id, name)
         self._volume = 20
