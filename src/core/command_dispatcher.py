@@ -5,7 +5,7 @@ from src.core.permissions import CommandOrigin, PermissionPolicy
 from src.core.command_parser import Command
 from src.core.command_outcome import CommandOutcome
 from src.core.device_manager import DeviceManager
-from src.devices.base_device import DeviceOfflineError
+from src.devices.base_device import DeviceOfflineError, VirtualDevice
 from src.devices.capabilities import (
     AbsoluteVolumeControl, BrightnessControl, MuteControl, RelativeVolumeControl,
 )
@@ -83,6 +83,8 @@ class CommandDispatcher:
             device = self._manager.get(device_id)
             if action == "status":
                 return CommandResult(True, json.dumps(device.status(), sort_keys=True))
+            if not isinstance(device, VirtualDevice):
+                return CommandResult(False, "Physical device dispatch is not enabled")
             if action == "power":
                 device.set_power(value)
             elif action == "volume" and isinstance(device, AbsoluteVolumeControl):
