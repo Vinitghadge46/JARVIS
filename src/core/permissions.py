@@ -9,7 +9,7 @@ class CommandOrigin(Enum):
     SCHEDULE = "schedule"
 
 
-MANUAL_ACTIONS = frozenset({"help", "list", "exit", "status", "power", "volume", "mute", "brightness"})
+MANUAL_ACTIONS = frozenset({"help", "list", "exit", "status", "power", "volume", "mute", "brightness", "relative_volume"})
 DEVICE_ACTIONS = frozenset({"power", "volume", "mute", "brightness"})
 
 
