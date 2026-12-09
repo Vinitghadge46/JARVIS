@@ -171,3 +171,8 @@ Attempted local commands included `git status --short --branch`, `git rev-parse 
 ### Supervised Python hardware verification — 2026-12-09
 
 Owner verification passed: 176 automated tests, virtual demo, supervised physical TV/audio control, five-minute standby recovery, manual remote coexistence, cross-room diagnostics and offline physical control. See [the detailed verification record](sony_tv_manual_test.md). Extended terrace reliability testing is deferred. Physical adapter integration, hardware safety/permissions and full standalone deployment acceptance remain pending. No runtime code changed during documentation finalization.
+
+
+### Phase 1.16B — Capability foundation
+
+Owner approved explicit standard-library ABC capability interfaces and a manual-only physical integration path. Phase 3 remains paused. `src/devices/capabilities.py` defines optional mute, absolute volume, relative volume and brightness contracts; existing BaseDevice supplies power. VirtualTV and VirtualLight explicitly implement their existing capabilities without changing their method bodies or snapshots. `tests/test_capabilities.py` adds five tests for membership, abstract enforcement and preserved behavior. Changes published on a separate feature branch via GitHub; local Python execution pending. Next: verify the component and full regression suite before capability-based dispatch. No hardware or database changes.
