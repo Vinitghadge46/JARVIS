@@ -3,7 +3,7 @@ from math import isfinite
 from time import monotonic
 
 from src.communication.errors import InvalidResponse, ProtocolError, TransportError
-from src.communication.sony_tv import UnsupportedTVOperation
+from src.communication.sony_tv import UnsupportedTVOperation, AudioInformation
 from src.core.command_outcome import CommandOutcome
 from src.core.hardware_recovery import RecoveryError
 from .base_device import BaseDevice
@@ -54,7 +54,7 @@ class SonyTVDevice(BaseDevice, MuteControl, RelativeVolumeControl, PhysicalState
 
     def _read_audio(self):
         audio = self._controller.audio_information()
-        if (type(audio.output) is not str or audio.output not in
+        if (not isinstance(audio, AudioInformation) or type(audio.output) is not str or audio.output not in
                 ("external audio system", "TV speakers", "unrecognized output")
                 or (audio.muted is not None and type(audio.muted) is not bool)):
             raise InvalidResponse("Invalid reported audio")
@@ -92,6 +92,10 @@ class SonyTVDevice(BaseDevice, MuteControl, RelativeVolumeControl, PhysicalState
                 if not self._uncertain and outcome is not CommandOutcome.UNKNOWN:
                     store.clear()
                 return outcome
+        except KeyboardInterrupt:
+            if attempted:
+                self._uncertain = True
+            raise
         except RecoveryError:
             self._uncertain = True
             return CommandOutcome.UNKNOWN if attempted else CommandOutcome.REJECTED
@@ -112,6 +116,10 @@ class SonyTVDevice(BaseDevice, MuteControl, RelativeVolumeControl, PhysicalState
                     return False
                 if not callable(confirm) or confirm(snapshot) is not True:
                     return False
+                current = self.status()
+                if any(current[key] is None or current[key] != snapshot[key]
+                       for key in ('online', 'powered', 'muted', 'audio_output')):
+                    return False
                 store.clear()
                 self._uncertain = False
                 return True
@@ -126,14 +134,21 @@ class SonyTVDevice(BaseDevice, MuteControl, RelativeVolumeControl, PhysicalState
             operation(value)
         except UnsupportedTVOperation:
             return CommandOutcome.REJECTED
-        except (TransportError, ProtocolError):
+        except KeyboardInterrupt:
+            self._uncertain = True
+            raise
+        except Exception:
             self._uncertain = True
             return CommandOutcome.UNKNOWN
         if readback is None:
             return CommandOutcome.ACKNOWLEDGED
         try:
             observed = readback()
-        except (TransportError, ProtocolError):
+        except KeyboardInterrupt:
+            self._invalidate()
+            self._uncertain = True
+            raise
+        except Exception:
             self._invalidate()
             self._uncertain = True
             return CommandOutcome.ACKNOWLEDGED
