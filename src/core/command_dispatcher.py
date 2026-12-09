@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import json
 from src.core.permissions import CommandOrigin, PermissionPolicy
 from src.core.command_parser import Command
+from src.core.command_outcome import CommandOutcome
 from src.core.device_manager import DeviceManager
 from src.devices.base_device import DeviceOfflineError
 from src.devices.capabilities import (
@@ -26,6 +27,20 @@ class CommandResult:
     ok: bool
     message: str
     should_exit: bool = False
+    outcome: CommandOutcome | None = None
+
+    def __post_init__(self):
+        # Preserve legacy construction for deterministic virtual commands.
+        if type(self.ok) is not bool or type(self.should_exit) is not bool:
+            raise ValueError("Invalid command result flags")
+        outcome = self.outcome
+        if outcome is None:
+            outcome = CommandOutcome.VERIFIED if self.ok else CommandOutcome.REJECTED
+            object.__setattr__(self, "outcome", outcome)
+        if not isinstance(outcome, CommandOutcome):
+            raise ValueError("Invalid command outcome")
+        if self.ok != (outcome in (CommandOutcome.VERIFIED, CommandOutcome.ACKNOWLEDGED)):
+            raise ValueError("Command result conflicts with outcome")
 
 
 class CommandDispatcher:
