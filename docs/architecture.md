@@ -122,3 +122,8 @@ Owner verification passed: 176 automated tests, virtual demo, supervised physica
 ### Phase 1.16B — Capability foundation
 
 Owner approved explicit standard-library ABC capability interfaces and a manual-only physical integration path. Phase 3 remains paused. `src/devices/capabilities.py` defines optional mute, absolute volume, relative volume and brightness contracts; existing BaseDevice supplies power. VirtualTV and VirtualLight explicitly implement their existing capabilities without changing their method bodies or snapshots. `tests/test_capabilities.py` adds five tests for membership, abstract enforcement and preserved behavior. Changes published on a separate feature branch via GitHub; local Python execution pending. Next: verify the component and full regression suite before capability-based dispatch. No hardware or database changes.
+
+
+### Phase 1.16C — Capability dispatch
+
+Phase 1.16B owner verification at 273fb4c: five component tests (0.002s), all 181 tests (2.267s), exit codes zero, original demo, clean diff and working tree. Phase 1.16C replaces concrete virtual type checks with explicit capability ABCs and adds `volume up <device>` / `volume down <device>` grammar and strict direct-command validation. Relative volume is manual-only; automatic allowlists remain unchanged. Eight new tests use a simulated capability implementation, with no physical adapter registered. Local execution pending (expected 189 tests). Existing aliases and database schema unchanged. Physical outcome semantics and target-specific safety gates are required before registering physical hardware. Next: state and outcome models after owner review.
