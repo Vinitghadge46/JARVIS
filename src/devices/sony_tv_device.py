@@ -5,6 +5,7 @@ from time import monotonic
 from src.communication.errors import InvalidResponse, ProtocolError, TransportError
 from src.communication.sony_tv import UnsupportedTVOperation
 from src.core.command_outcome import CommandOutcome
+from src.core.hardware_recovery import RecoveryError
 from .base_device import BaseDevice
 from .capabilities import MuteControl, RelativeVolumeControl, PhysicalStateReader
 from .device_state import Observation, StateQuality
@@ -13,7 +14,7 @@ from .device_state import Observation, StateQuality
 class SonyTVDevice(BaseDevice, MuteControl, RelativeVolumeControl, PhysicalStateReader):
     """Cache TV-reported state; never infer external audio volume."""
 
-    def __init__(self, device_id, name, controller, *, clock=monotonic, max_age=10):
+    def __init__(self, device_id, name, controller, *, clock=monotonic, max_age=10, recovery_store=None):
         super().__init__(device_id, name)
         if (type(max_age) not in (int, float) or not 0 < max_age <= 3600
                 or not isfinite(max_age) or not callable(clock)):
@@ -25,6 +26,7 @@ class SonyTVDevice(BaseDevice, MuteControl, RelativeVolumeControl, PhysicalState
                         ("online", "powered", "muted", "audio_output")}
         self._fields["volume"] = Observation(StateQuality.UNSUPPORTED)
         self._uncertain = False
+        self._recovery_store = recovery_store
 
     def status(self):
         now = self._clock()
@@ -32,7 +34,7 @@ class SonyTVDevice(BaseDevice, MuteControl, RelativeVolumeControl, PhysicalState
                   for key, value in self._fields.items()}
         return {"device_id": self.device_id, "name": self.name,
                 "kind": "physical", "observations": fields,
-                "mutation_blocked": self._uncertain,
+                "mutation_blocked": self._uncertain or (self._recovery_store is not None and self._recovery_store.blocked()),
                 **{key: field["value"] for key, field in fields.items()}}
 
     def _invalidate(self):
@@ -76,6 +78,47 @@ class SonyTVDevice(BaseDevice, MuteControl, RelativeVolumeControl, PhysicalState
         return self.status()
 
     def _mutate(self, operation, value, readback=None):
+        store = self._recovery_store
+        if store is None:
+            return self._perform_mutation(operation, value, readback)
+        attempted = False
+        try:
+            with store.guard():
+                if self._uncertain or store.blocked():
+                    return CommandOutcome.REJECTED
+                store.mark_pending()
+                attempted = True
+                outcome = self._perform_mutation(operation, value, readback)
+                if not self._uncertain and outcome is not CommandOutcome.UNKNOWN:
+                    store.clear()
+                return outcome
+        except RecoveryError:
+            self._uncertain = True
+            return CommandOutcome.UNKNOWN if attempted else CommandOutcome.REJECTED
+
+    def recover(self, confirm):
+        """Refresh and require operator inspection; never replay an operation."""
+        store = self._recovery_store
+        if store is None:
+            return False
+        try:
+            with store.guard():
+                if not self._uncertain and not store.blocked():
+                    return False
+                snapshot = self.refresh_status()
+                if (snapshot['online'] is not True or type(snapshot['powered']) is not bool
+                        or type(snapshot['muted']) is not bool
+                        or snapshot['audio_output'] not in ('external audio system', 'TV speakers')):
+                    return False
+                if not callable(confirm) or confirm(snapshot) is not True:
+                    return False
+                store.clear()
+                self._uncertain = False
+                return True
+        except (RecoveryError, TransportError, ProtocolError):
+            return False
+
+    def _perform_mutation(self, operation, value, readback=None):
         if self._uncertain:
             return CommandOutcome.REJECTED
         self._invalidate()
