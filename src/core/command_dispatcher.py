@@ -60,7 +60,7 @@ class CommandDispatcher:
         self._manager = manager
         self._policy = policy if policy is not None else PermissionPolicy()
 
-    def execute(self, command: Command, *, origin=CommandOrigin.MANUAL, confirm=None) -> CommandResult:
+    def execute(self, command: Command, *, origin=CommandOrigin.MANUAL, confirm=None, recover_confirm=None) -> CommandResult:
         action, target, value = command.action, command.target, command.value
         if not self._policy.allows(origin, action):
             return CommandResult(False, "Permission denied")
@@ -71,18 +71,18 @@ class CommandDispatcher:
                 return CommandResult(True, HELP + (
                     "\nPhysical devices: use list for IDs; status refreshes hardware; mutations require explicit opt-in."
                     if self._allow_physical_reads else "") + (
-                    "\nSupervised physical mutations enabled; audio exposure confirmation required."
+                    "\nSupervised physical mutations enabled; audio exposure confirmation required. Use recover sony-tv for supervised recovery."
                     if self._hardware_policy.enabled else ""))
             if action == "exit":
                 return CommandResult(True, "Shutting down.", True)
             return CommandResult(True, json.dumps(
                 [device.status() for device in self._manager.list_devices()],
                 sort_keys=True))
-        if action not in ("status", "power", "volume", "mute", "brightness", "relative_volume"):
+        if action not in ("status", "power", "volume", "mute", "brightness", "relative_volume", "recover"):
             return CommandResult(False, "Unsupported action")
         if not isinstance(target, str) or not target:
             return CommandResult(False, "Device target required")
-        if action == "status" and value is not None:
+        if action in ("status", "recover") and value is not None:
             return CommandResult(False, "Status takes no value")
         if action in ("power", "mute") and type(value) is not bool:
             return CommandResult(False, "Expected a boolean")
@@ -95,6 +95,14 @@ class CommandDispatcher:
         device_id = {"tv": "demo-tv", "light": "demo-light"}.get(target, target)
         try:
             device = self._manager.get(device_id)
+            if action == "recover":
+                from src.devices.sony_tv_device import SonyTVDevice
+                if (not self._hardware_policy.enabled or origin is not CommandOrigin.MANUAL
+                        or not isinstance(device, SonyTVDevice)):
+                    return CommandResult(False, "Physical recovery not authorized")
+                if device.recover(recover_confirm):
+                    return CommandResult(True, "Recovery authorized; no operation replayed")
+                return CommandResult(False, "Recovery not completed; physical protection retained")
             if action == "status":
                 if isinstance(device, PhysicalStateReader):
                     if not self._allow_physical_reads or origin is not CommandOrigin.MANUAL:
