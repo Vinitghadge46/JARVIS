@@ -13,7 +13,7 @@ class RecoveryError(RuntimeError):
 
 class HardwareRecoveryStore:
     def __init__(self, path=DEFAULT_RECOVERY_PATH):
-        self.path = Path(path)
+        self.path = Path(path).resolve()
 
     @contextmanager
     def guard(self):
@@ -58,8 +58,13 @@ class HardwareRecoveryStore:
 
     def blocked(self):
         try:
-            return self._access()
-        except RecoveryError:
+            connection = sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True, timeout=1)
+            try:
+                rows = connection.execute('SELECT id, blocked FROM safety').fetchall()
+                return rows != [(1, 0)]
+            finally:
+                connection.close()
+        except (OSError, sqlite3.Error):
             return True
 
     def mark_pending(self):
