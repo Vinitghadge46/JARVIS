@@ -24,3 +24,9 @@ class BrightnessControl(ABC):
     @abstractmethod
     def set_brightness(self, brightness: int) -> None:
         """Request brightness from 0 to 100."""
+
+
+class PhysicalStateReader(ABC):
+    @abstractmethod
+    def refresh_status(self) -> dict:
+        """Explicitly read reported hardware state without mutation."""
