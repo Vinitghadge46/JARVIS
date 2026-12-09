@@ -53,3 +53,13 @@ If the TV begins in standby, run the authorized wake test before the active-stat
 ## Record the results
 
 Copy only the sanitized status lines for this session. For each tested mutation, record the request acknowledgement, any separate read-back, and the visual or audible outcome you observed. Mark missing observations as pending. External numeric volume and independently reported soundbar state are unavailable through the tested interface. Prior discovery already covers offline operation of the tested hardware commands. Repeat WAN isolation only when verifying an offline regression.
+
+## Verification results — 2026-12-09
+
+Owner ran 176 automated tests successfully (3.301 seconds), the original virtual demo, a clean diff check and private configuration ignore/tracked-file checks. Exact local commit SHA was not printed. The live diagnostic identified the expected TV and external audio output. An initial read timed out; subsequent reads succeeded without restarting. Unsupported shell-like commands were rejected by the manual console.
+
+Owner confirmed physical mute/unmute, relative volume changes, repeated standby/wake, five-minute standby recovery (duration owner-confirmed, not timestamped), and live read-back of physical remote changes. Main and extender Wi-Fi diagnostics succeeded without configuration changes. Both ten-packet samples had zero loss; main average/max 7/23 ms, extender 255/1053 ms. Extended latency and comprehensive cross-room mutation testing deferred.
+
+Offline experiment: online baseline 15:52:11, offline checkpoint 15:53:50, restoration checkpoint 15:58:18 local time. Owner confirmed physical WAN disconnection throughout the offline commands with no alternate internet path. External ping returned unreachable/timeouts; two HTTPS requests failed certificate validation (cause unknown). Local ping 4/4, average 5 ms; TCP port 80 and Python diagnostic succeeded. Six mutations (volume up/down, mute/unmute, power off/on) acknowledged and owner confirmed physical outcomes. Mute and standby/active read-back recorded; post-restoration diagnostic reported active and unmuted. Owner confirmed original state restored. Internet HTTPS succeeded after restoration. Final pre-restoration external check was not recorded; checkpoint interval is not exact WAN downtime. No network identifiers or secrets retained here.
+
+Scope: supervised manual control only; no autonomous hardware control, absolute external volume feedback, independent soundbar state, or full deployment acceptance. Hardware safety and permission integration remain pending. No Python code changed in this documentation update.
