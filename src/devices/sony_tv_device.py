@@ -1,4 +1,4 @@
-"""Physical Sony adapter. Not registered by any application entry point yet."""
+"""Physical Sony adapter for supervised local control."""
 from math import isfinite
 from time import monotonic
 
