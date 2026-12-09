@@ -23,8 +23,8 @@ def parse_command(text: str) -> Command:
         return Command(words[0])
     if len(words) == 2:
         action, target = words
-        if action == "status":
-            return Command("status", target)
+        if action in ("status", "recover"):
+            return Command(action, target)
         if action in ("mute", "unmute"):
             return Command("mute", target, action == "mute")
     if len(words) == 3 and words[0] == "turn" and words[1] in ("on", "off"):
