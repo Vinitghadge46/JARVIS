@@ -30,3 +30,8 @@ Final isolation checkpoint 15:45:07: both HTTPS tests again exit 60, router repo
 ## Interpretation and boundaries
 
 Practical evidence supports offline operation of tested commands with existing authentication. TCP success during isolation remains unexplained; local interception is a hypothesis, not established. ICMP unreachable messages can count as received packets in Windows ping statistics. TLS failure alone does not prove isolation; never disable certificate validation or install an unknown root. No packet capture or independent router WAN telemetry. No claim of complete deployed application independence, cold-start provisioning, offline five-minute/overnight standby, WOL or production reliability. Soundbar control is indirect, likely HDMI-CEC, not independently authenticated or measured. Numerical external volume is unknown; API speaker/headphone values are not authoritative. No raw transcripts containing identifiers are published.
+
+
+### Supervised Python hardware verification — 2026-12-09
+
+Owner verification passed: 176 automated tests, virtual demo, supervised physical TV/audio control, five-minute standby recovery, manual remote coexistence, cross-room diagnostics and offline physical control. See [the detailed verification record](sony_tv_manual_test.md). Extended terrace reliability testing is deferred. Physical adapter integration, hardware safety/permissions and full standalone deployment acceptance remain pending. No runtime code changed during documentation finalization.
