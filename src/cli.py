@@ -2,6 +2,7 @@
 import argparse
 import sys
 from src.core.hardware_policy import HardwarePolicy
+from src.core.hardware_recovery import HardwareRecoveryStore
 from src.communication.device_config import DeviceConfigError
 from src.sony_tv_console import open_controller
 from src.devices.sony_tv_device import SonyTVDevice
@@ -12,7 +13,7 @@ from src.devices.virtual_tv import VirtualTV
 from src.devices.virtual_light import VirtualLight
 
 
-def build_dispatcher(*, sony_tv=False, allow_mutations=False) -> CommandDispatcher:
+def build_dispatcher(*, sony_tv=False, allow_mutations=False, recovery_store=None) -> CommandDispatcher:
     if type(sony_tv) is not bool:
         raise ValueError("Invalid physical registration option")
     policy = HardwarePolicy(allow_mutations)
@@ -22,7 +23,7 @@ def build_dispatcher(*, sony_tv=False, allow_mutations=False) -> CommandDispatch
     manager.register(VirtualTV("demo-tv", "Virtual TV"))
     manager.register(VirtualLight("demo-light", "Virtual Light"))
     if sony_tv:
-        manager.register(SonyTVDevice("sony-tv", "Sony TV", open_controller()))
+        manager.register(SonyTVDevice("sony-tv", "Sony TV", open_controller(), recovery_store=recovery_store))
     return CommandDispatcher(manager, allow_physical_reads=sony_tv, hardware_policy=policy)
 
 
@@ -46,7 +47,14 @@ def run_cli(dispatcher: CommandDispatcher, read=input, write=print) -> None:
                 return read("Type CONFIRM to execute this operation: ") == "CONFIRM"
             except (EOFError, KeyboardInterrupt):
                 return False
-        result = dispatcher.execute(command, confirm=confirm)
+        def recover_confirm(snapshot):
+            write("Reported state: power=" + str(snapshot['powered']) + ", muted=" + str(snapshot['muted']))
+            write("Inspect the TV and soundbar physically. Previous operation may have executed; no replay. Absolute volume is unknown.")
+            try:
+                return read("Type RECOVER to authorize new operations: ") == "RECOVER"
+            except (EOFError, KeyboardInterrupt):
+                return False
+        result = dispatcher.execute(command, confirm=confirm, recover_confirm=recover_confirm)
         prefix = "JARVIS: " if result.ok else "JARVIS: Error: "
         write(prefix + result.message)
         if result.should_exit:
@@ -61,7 +69,8 @@ def main(argv=None):
     if args.allow_mutations and (not args.sony_tv or not sys.stdin.isatty() or not sys.stdout.isatty()):
         parser.error("--allow-mutations requires --sony-tv and an interactive terminal")
     try:
-        dispatcher = build_dispatcher(sony_tv=args.sony_tv, allow_mutations=args.allow_mutations)
+        dispatcher = build_dispatcher(sony_tv=args.sony_tv, allow_mutations=args.allow_mutations,
+                                      recovery_store=HardwareRecoveryStore() if args.allow_mutations else None)
     except DeviceConfigError:
         print("JARVIS: Local TV configuration is missing, unreadable, or invalid. Start without --sony-tv for virtual control.")
         return 1
