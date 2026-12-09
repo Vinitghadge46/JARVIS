@@ -1,14 +1,19 @@
 """Register and retrieve devices independently of their implementation."""
-from src.devices.base_device import BaseDevice
+from src.devices.base_device import BaseDevice, VirtualDevice
 
 
 class DeviceManager:
-    def __init__(self):
+    def __init__(self, *, virtual_only=False):
+        if type(virtual_only) is not bool:
+            raise ValueError("Invalid registration policy")
+        self._virtual_only = virtual_only
         self._devices: dict[str, BaseDevice] = {}
 
     def register(self, device: BaseDevice) -> None:
         if not isinstance(device, BaseDevice):
             raise TypeError("Expected a BaseDevice")
+        if self._virtual_only and not isinstance(device, VirtualDevice):
+            raise ValueError("Only virtual devices may be registered here")
         if device.device_id in self._devices:
             raise ValueError(f"Duplicate device ID: {device.device_id}")
         self._devices[device.device_id] = device
