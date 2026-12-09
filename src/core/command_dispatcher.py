@@ -1,12 +1,13 @@
-"""Explicitly route validated commands to registered virtual devices."""
+"""Explicitly route validated commands to registered device capabilities."""
 from dataclasses import dataclass
 import json
 from src.core.permissions import CommandOrigin, PermissionPolicy
 from src.core.command_parser import Command
 from src.core.device_manager import DeviceManager
 from src.devices.base_device import DeviceOfflineError
-from src.devices.virtual_tv import VirtualTV
-from src.devices.virtual_light import VirtualLight
+from src.devices.capabilities import (
+    AbsoluteVolumeControl, BrightnessControl, MuteControl, RelativeVolumeControl,
+)
 
 
 HELP = """Commands:
@@ -14,6 +15,7 @@ HELP = """Commands:
   status <device>
   turn on <device> | turn off <device>
   set tv volume <0-100>
+  volume up <device> | volume down <device>
   mute tv | unmute tv
   set light brightness <0-100>
 Devices: tv, light (or demo-tv, demo-light)"""
@@ -47,7 +49,7 @@ class CommandDispatcher:
             return CommandResult(True, json.dumps(
                 [device.status() for device in self._manager.list_devices()],
                 sort_keys=True))
-        if action not in ("status", "power", "volume", "mute", "brightness"):
+        if action not in ("status", "power", "volume", "mute", "brightness", "relative_volume"):
             return CommandResult(False, "Unsupported action")
         if not isinstance(target, str) or not target:
             return CommandResult(False, "Device target required")
@@ -59,6 +61,8 @@ class CommandDispatcher:
             type(value) is not int or not 0 <= value <= 100
         ):
             return CommandResult(False, "Expected an integer from 0 to 100")
+        if action == "relative_volume" and (type(value) is not str or value not in ("up", "down")):
+            return CommandResult(False, "Expected up or down")
         device_id = {"tv": "demo-tv", "light": "demo-light"}.get(target, target)
         try:
             device = self._manager.get(device_id)
@@ -66,12 +70,14 @@ class CommandDispatcher:
                 return CommandResult(True, json.dumps(device.status(), sort_keys=True))
             if action == "power":
                 device.set_power(value)
-            elif action == "volume" and isinstance(device, VirtualTV):
+            elif action == "volume" and isinstance(device, AbsoluteVolumeControl):
                 device.set_volume(value)
-            elif action == "mute" and isinstance(device, VirtualTV):
+            elif action == "mute" and isinstance(device, MuteControl):
                 device.set_muted(value)
-            elif action == "brightness" and isinstance(device, VirtualLight):
+            elif action == "brightness" and isinstance(device, BrightnessControl):
                 device.set_brightness(value)
+            elif action == "relative_volume" and isinstance(device, RelativeVolumeControl):
+                device.change_volume(value)
             else:
                 return CommandResult(False, "Action not supported by this device")
             return CommandResult(True, json.dumps(device.status(), sort_keys=True))
