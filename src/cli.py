@@ -70,11 +70,15 @@ def main(argv=None):
         parser.error("--allow-mutations requires --sony-tv and an interactive terminal")
     try:
         dispatcher = build_dispatcher(sony_tv=args.sony_tv, allow_mutations=args.allow_mutations,
-                                      recovery_store=HardwareRecoveryStore() if args.allow_mutations else None)
+                                      recovery_store=HardwareRecoveryStore() if args.sony_tv else None)
     except DeviceConfigError:
         print("JARVIS: Local TV configuration is missing, unreadable, or invalid. Start without --sony-tv for virtual control.")
         return 1
-    run_cli(dispatcher)
+    try:
+        run_cli(dispatcher)
+    except KeyboardInterrupt:
+        print("JARVIS: Interrupted. Inspect hardware before recovery.")
+        return 130
     return 0
 
 
