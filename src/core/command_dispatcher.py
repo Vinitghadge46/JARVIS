@@ -1,13 +1,14 @@
 """Explicitly route validated commands to registered device capabilities."""
 from dataclasses import dataclass
 import json
+from src.communication.errors import TransportError, ProtocolError
 from src.core.permissions import CommandOrigin, PermissionPolicy
 from src.core.command_parser import Command
 from src.core.command_outcome import CommandOutcome
 from src.core.device_manager import DeviceManager
 from src.devices.base_device import DeviceOfflineError, VirtualDevice
 from src.devices.capabilities import (
-    AbsoluteVolumeControl, BrightnessControl, MuteControl, RelativeVolumeControl,
+    AbsoluteVolumeControl, BrightnessControl, MuteControl, RelativeVolumeControl, PhysicalStateReader,
 )
 
 
@@ -46,7 +47,10 @@ class CommandResult:
 class CommandDispatcher:
     """Execute allowlisted actions; no dynamic method or shell execution."""
 
-    def __init__(self, manager: DeviceManager, policy=None):
+    def __init__(self, manager: DeviceManager, policy=None, *, allow_physical_reads=False):
+        if type(allow_physical_reads) is not bool:
+            raise ValueError("Invalid physical read policy")
+        self._allow_physical_reads = allow_physical_reads
         self._manager = manager
         self._policy = policy if policy is not None else PermissionPolicy()
 
@@ -58,7 +62,9 @@ class CommandDispatcher:
             if target is not None or value is not None:
                 return CommandResult(False, "Unexpected command arguments")
             if action == "help":
-                return CommandResult(True, HELP)
+                return CommandResult(True, HELP + (
+                    "\nPhysical devices: use list for IDs; status refreshes hardware; mutations disabled."
+                    if self._allow_physical_reads else ""))
             if action == "exit":
                 return CommandResult(True, "Shutting down.", True)
             return CommandResult(True, json.dumps(
@@ -82,6 +88,14 @@ class CommandDispatcher:
         try:
             device = self._manager.get(device_id)
             if action == "status":
+                if isinstance(device, PhysicalStateReader):
+                    if not self._allow_physical_reads or origin is not CommandOrigin.MANUAL:
+                        return CommandResult(False, "Physical reads are not enabled")
+                    try:
+                        snapshot = device.refresh_status()
+                    except (TransportError, ProtocolError):
+                        return CommandResult(False, "Physical status refresh failed; cached state may be stale")
+                    return CommandResult(True, json.dumps(snapshot, sort_keys=True))
                 return CommandResult(True, json.dumps(device.status(), sort_keys=True))
             if not isinstance(device, VirtualDevice):
                 return CommandResult(False, "Physical device dispatch is not enabled")
