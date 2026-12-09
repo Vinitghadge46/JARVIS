@@ -112,3 +112,8 @@ The IRCC client builds a fixed SOAP 1.1 action and validates an empty namespaced
 `SonyTVController` interprets specific RPC result shapes, keeps unique identifiers and raw audio data out of console summaries, and routes one explicit request per mutation. The read-only diagnostic runs a fixed command list. The manual console requires an interactive terminal and explicit mutation enablement. Commands originate with the operator, and nothing is replayed on startup or retried by the clients. This is a trusted in-process control path and has no wiring to virtual devices, automation, scheduling, persistence or AI. The pending Phase 3E.2 safety branch is separate.
 
 A validated response reports device state or acknowledges a request. Actual soundbar or TV behavior requires owner observation. External absolute volume has no supported control or authoritative read-back. The HTTP PSK travels in clear text on the trusted LAN. Live Python hardware verification is tracked separately from earlier owner-run discovery experiments.
+
+
+### Supervised Python hardware verification — 2026-12-09
+
+Owner verification passed: 176 automated tests, virtual demo, supervised physical TV/audio control, five-minute standby recovery, manual remote coexistence, cross-room diagnostics and offline physical control. See [the detailed verification record](sony_tv_manual_test.md). Extended terrace reliability testing is deferred. Physical adapter integration, hardware safety/permissions and full standalone deployment acceptance remain pending. No runtime code changed during documentation finalization.
