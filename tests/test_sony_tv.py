@@ -3,6 +3,9 @@
 import contextlib
 import io
 import unittest
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from src.core.hardware_recovery import HardwareRecoveryStore
 from unittest.mock import Mock, call, patch
 
 from src.communication.errors import InvalidResponse, TransportTimeout
@@ -123,6 +126,10 @@ class SonyTVControllerTests(unittest.TestCase):
 
 class SonyTVConsoleTests(unittest.TestCase):
     def setUp(self):
+        folder = self.enterContext(TemporaryDirectory())
+        self.store = HardwareRecoveryStore(Path(folder) / 'safety.sqlite3')
+        with self.store.guard():
+            self.store.clear()
         self.controller = Mock()
         self.controller.system_information.return_value = "KDL-50W800D"
         self.controller.power_status.return_value = "active"
@@ -163,20 +170,20 @@ class SonyTVConsoleTests(unittest.TestCase):
     def test_explicit_action_reports_acknowledgement(self):
         read = Mock(side_effect=[" Volume  Down ", "quit"])
         output = []
-        self.assertEqual(run_session(self.controller, allow_mutations=True,
+        self.assertEqual(run_session(self.controller, allow_mutations=True, recovery_store=self.store,
                                      read=read, write=output.append), 0)
         self.assertEqual(self.controller.mock_calls, [call.change_volume("down")])
-        self.assertIn("acknowledged", output[-1])
-        self.assertIn("physical outcome", output[-1])
+        self.assertIn("acknowledged", output[-1].lower())
+        self.assertIn("physical effect not verified", output[-1])
 
     def test_manual_failed_mutation_is_not_retried(self):
         self.controller.set_muted.side_effect = TransportTimeout("fixture-secret")
         read = Mock(side_effect=["mute", "quit"])
         output = []
-        self.assertEqual(run_session(self.controller, allow_mutations=True,
+        self.assertEqual(run_session(self.controller, allow_mutations=True, recovery_store=self.store,
                                      read=read, write=output.append), 0)
         self.assertEqual(self.controller.mock_calls, [call.set_muted(True)])
-        self.assertIn("unverified", output[-1])
+        self.assertIn("Physical outcome unknown", output[-1])
         self.assertNotIn("fixture-secret", "\n".join(output))
 
     def test_manual_cli_rejects_piped_input_before_loading_config(self):
