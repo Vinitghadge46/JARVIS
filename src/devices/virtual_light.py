@@ -2,7 +2,10 @@
 from .base_device import VirtualDevice
 
 
-class VirtualLight(VirtualDevice):
+from .capabilities import BrightnessControl
+
+
+class VirtualLight(VirtualDevice, BrightnessControl):
     def __init__(self, device_id: str, name: str):
         super().__init__(device_id, name)
         self._brightness = 100
