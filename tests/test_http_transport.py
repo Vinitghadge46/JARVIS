@@ -27,6 +27,7 @@ class HTTPTransportTests(unittest.TestCase):
     def response(self, body=b"{}", status=200):
         response = self.opener.open.return_value.__enter__.return_value
         response.status = status
+        response.headers.get_all.return_value = None
         response.read.side_effect = io.BytesIO(body).read
         return response
 
@@ -140,3 +141,17 @@ class HTTPTransportTests(unittest.TestCase):
                         if isinstance(h, urllib.request.HTTPRedirectHandler))
         self.assertIsNone(redirect.redirect_request(None, None, 302, "", {},
                                                     "http://example.invalid"))
+
+    def test_short_content_length(self):
+        response = self.response(b"{}")
+        response.headers.get_all.side_effect = lambda key: ["4"] if key == "Content-Length" else None
+        with self.assertRaises(NetworkError):
+            self.post()
+        self.opener.open.assert_called_once()
+
+    def test_conflicting_framing(self):
+        response = self.response()
+        response.headers.get_all.side_effect = lambda key: ["2"] if key == "Content-Length" else ["chunked"]
+        with self.assertRaises(NetworkError):
+            self.post()
+        response.read.assert_not_called()
