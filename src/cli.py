@@ -19,6 +19,8 @@ def build_dispatcher(*, sony_tv=False, allow_mutations=False, recovery_store=Non
     policy = HardwarePolicy(allow_mutations)
     if allow_mutations and not sony_tv:
         raise ValueError("Physical registration required")
+    if allow_mutations and recovery_store is None:
+        raise ValueError('Durable recovery storage required')
     manager = DeviceManager()
     manager.register(VirtualTV("demo-tv", "Virtual TV"))
     manager.register(VirtualLight("demo-light", "Virtual Light"))
