@@ -5,6 +5,7 @@ from src.communication.errors import TransportError, ProtocolError
 from src.core.permissions import CommandOrigin, PermissionPolicy
 from src.core.command_parser import Command
 from src.core.command_outcome import CommandOutcome
+from src.core.hardware_policy import HardwarePolicy
 from src.core.device_manager import DeviceManager
 from src.devices.base_device import DeviceOfflineError, VirtualDevice
 from src.devices.capabilities import (
@@ -47,14 +48,19 @@ class CommandResult:
 class CommandDispatcher:
     """Execute allowlisted actions; no dynamic method or shell execution."""
 
-    def __init__(self, manager: DeviceManager, policy=None, *, allow_physical_reads=False):
+    def __init__(self, manager: DeviceManager, policy=None, *, allow_physical_reads=False, hardware_policy=None):
         if type(allow_physical_reads) is not bool:
             raise ValueError("Invalid physical read policy")
         self._allow_physical_reads = allow_physical_reads
+        self._hardware_policy = hardware_policy if hardware_policy is not None else HardwarePolicy()
+        if not isinstance(self._hardware_policy, HardwarePolicy):
+            raise ValueError("Invalid hardware policy")
+        if self._hardware_policy.enabled and not allow_physical_reads:
+            raise ValueError("Physical reads required for supervised control")
         self._manager = manager
         self._policy = policy if policy is not None else PermissionPolicy()
 
-    def execute(self, command: Command, *, origin=CommandOrigin.MANUAL) -> CommandResult:
+    def execute(self, command: Command, *, origin=CommandOrigin.MANUAL, confirm=None) -> CommandResult:
         action, target, value = command.action, command.target, command.value
         if not self._policy.allows(origin, action):
             return CommandResult(False, "Permission denied")
@@ -63,8 +69,10 @@ class CommandDispatcher:
                 return CommandResult(False, "Unexpected command arguments")
             if action == "help":
                 return CommandResult(True, HELP + (
-                    "\nPhysical devices: use list for IDs; status refreshes hardware; mutations disabled."
-                    if self._allow_physical_reads else ""))
+                    "\nPhysical devices: use list for IDs; status refreshes hardware; mutations require explicit opt-in."
+                    if self._allow_physical_reads else "") + (
+                    "\nSupervised physical mutations enabled; audio exposure confirmation required."
+                    if self._hardware_policy.enabled else ""))
             if action == "exit":
                 return CommandResult(True, "Shutting down.", True)
             return CommandResult(True, json.dumps(
@@ -98,7 +106,7 @@ class CommandDispatcher:
                     return CommandResult(True, json.dumps(snapshot, sort_keys=True))
                 return CommandResult(True, json.dumps(device.status(), sort_keys=True))
             if not isinstance(device, VirtualDevice):
-                return CommandResult(False, "Physical device dispatch is not enabled")
+                return self._execute_physical(device, action, value, origin, confirm)
             if action == "power":
                 device.set_power(value)
             elif action == "volume" and isinstance(device, AbsoluteVolumeControl):
@@ -116,3 +124,36 @@ class CommandDispatcher:
             return CommandResult(False, "Unknown device")
         except (DeviceOfflineError, ValueError) as error:
             return CommandResult(False, str(error))
+
+    def _execute_physical(self, device, action, value, origin, confirm):
+        if not self._hardware_policy.allows(origin, action, value):
+            return CommandResult(False, "Physical mutation not authorized")
+        if not isinstance(device, PhysicalStateReader):
+            return CommandResult(False, "Unsupported physical device")
+        if action == "power":
+            operation = device.set_power
+        elif action == "mute" and isinstance(device, MuteControl):
+            operation = device.set_muted
+        elif action == "relative_volume" and isinstance(device, RelativeVolumeControl):
+            operation = device.change_volume
+        else:
+            return CommandResult(False, "Action not supported by this device")
+        if device.status().get("mutation_blocked") is not False:
+            return CommandResult(False, "Physical mutations blocked; supervised recovery required")
+        if self._hardware_policy.requires_confirmation(action, value):
+            if not callable(confirm) or confirm() is not True:
+                return CommandResult(False, "Physical operation not confirmed")
+        outcome = operation(value)
+        if not isinstance(outcome, CommandOutcome):
+            return CommandResult(False, "Physical outcome unknown; stop physical control",
+                                 outcome=CommandOutcome.UNKNOWN)
+        messages = {
+            CommandOutcome.VERIFIED: "Verified TV-reported state; physical audio effect not independently verified",
+            CommandOutcome.ACKNOWLEDGED: "Acknowledged; physical effect not verified",
+            CommandOutcome.REJECTED: "Physical operation rejected",
+            CommandOutcome.UNKNOWN: "Physical outcome unknown; do not retry",
+        }
+        return CommandResult(
+            outcome in (CommandOutcome.VERIFIED, CommandOutcome.ACKNOWLEDGED),
+            messages[outcome] + "; " + json.dumps(device.status(), sort_keys=True),
+            outcome=outcome)
