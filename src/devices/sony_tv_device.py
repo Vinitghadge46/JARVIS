@@ -5,7 +5,7 @@ from time import monotonic
 from src.communication.errors import InvalidResponse, ProtocolError, TransportError
 from src.communication.sony_tv import UnsupportedTVOperation, AudioInformation
 from src.core.command_outcome import CommandOutcome
-from src.core.hardware_recovery import RecoveryError
+from src.core.hardware_recovery import RecoveryError, HardwareRecoveryStore
 from .base_device import BaseDevice
 from .capabilities import MuteControl, RelativeVolumeControl, PhysicalStateReader
 from .device_state import Observation, StateQuality
@@ -26,6 +26,8 @@ class SonyTVDevice(BaseDevice, MuteControl, RelativeVolumeControl, PhysicalState
                         ("online", "powered", "muted", "audio_output")}
         self._fields["volume"] = Observation(StateQuality.UNSUPPORTED)
         self._uncertain = False
+        if recovery_store is not None and not isinstance(recovery_store, HardwareRecoveryStore):
+            raise ValueError('Invalid hardware recovery store')
         self._recovery_store = recovery_store
 
     def status(self):
@@ -34,7 +36,7 @@ class SonyTVDevice(BaseDevice, MuteControl, RelativeVolumeControl, PhysicalState
                   for key, value in self._fields.items()}
         return {"device_id": self.device_id, "name": self.name,
                 "kind": "physical", "observations": fields,
-                "mutation_blocked": self._uncertain or (self._recovery_store is not None and self._recovery_store.blocked()),
+                "mutation_blocked": self._uncertain or self._recovery_store is None or self._recovery_store.blocked(),
                 **{key: field["value"] for key, field in fields.items()}}
 
     def _invalidate(self):
@@ -80,7 +82,7 @@ class SonyTVDevice(BaseDevice, MuteControl, RelativeVolumeControl, PhysicalState
     def _mutate(self, operation, value, readback=None):
         store = self._recovery_store
         if store is None:
-            return self._perform_mutation(operation, value, readback)
+            return CommandOutcome.REJECTED
         attempted = False
         try:
             with store.guard():
