@@ -6,6 +6,7 @@ from src.core.permissions import CommandOrigin, PermissionPolicy
 from src.core.command_parser import Command
 from src.core.command_outcome import CommandOutcome
 from src.core.hardware_policy import HardwarePolicy
+from src.core.safety_policy import DeviceSafetyPolicy
 from src.core.device_manager import DeviceManager
 from src.devices.base_device import DeviceOfflineError, VirtualDevice
 from src.devices.capabilities import (
@@ -48,7 +49,7 @@ class CommandResult:
 class CommandDispatcher:
     """Execute allowlisted actions; no dynamic method or shell execution."""
 
-    def __init__(self, manager: DeviceManager, policy=None, *, allow_physical_reads=False, hardware_policy=None):
+    def __init__(self, manager: DeviceManager, policy=None, safety_policy=None, *, allow_physical_reads=False, hardware_policy=None):
         if type(allow_physical_reads) is not bool:
             raise ValueError("Invalid physical read policy")
         self._allow_physical_reads = allow_physical_reads
@@ -59,6 +60,16 @@ class CommandDispatcher:
             raise ValueError("Physical reads required for supervised control")
         self._manager = manager
         self._policy = policy if policy is not None else PermissionPolicy()
+        self._safety = safety_policy if safety_policy is not None else DeviceSafetyPolicy()
+        if not isinstance(self._safety, DeviceSafetyPolicy):
+            raise ValueError("Invalid device safety policy")
+        for limits in self._safety.limits:
+            try:
+                device = manager.get(limits.device_id)
+            except KeyError:
+                raise ValueError("Unknown device in safety policy") from None
+            if not isinstance(device, VirtualDevice):
+                raise ValueError("Device safety limits require a virtual device")
 
     def execute(self, command: Command, *, origin=CommandOrigin.MANUAL, confirm=None, recover_confirm=None) -> CommandResult:
         action, target, value = command.action, command.target, command.value
@@ -115,7 +126,26 @@ class CommandDispatcher:
                 return CommandResult(True, json.dumps(device.status(), sort_keys=True))
             if not isinstance(device, VirtualDevice):
                 return self._execute_physical(device, action, value, origin, confirm)
+            capabilities = {"volume": AbsoluteVolumeControl, "mute": MuteControl,
+                            "brightness": BrightnessControl}
+            if action in capabilities and not isinstance(device, capabilities[action]):
+                return CommandResult(False, "Action not supported by this device")
+            if action == "relative_volume":
+                if any(item.device_id == device_id for item in self._safety.limits):
+                    return CommandResult(False, "Relative volume incompatible with configured safety limits")
+                reason = None
+            else:
+                reason = self._safety.denial_reason(device_id, action, value, origin)
+            if reason is not None:
+                return CommandResult(False, reason)
             if action == "power":
+                if value:
+                    fields = tuple(field for field, capability in (
+                        ("volume", AbsoluteVolumeControl), ("brightness", BrightnessControl)
+                    ) if isinstance(device, capability))
+                    reason = self._safety.activation_denial_reason(device_id, device.status(), fields)
+                    if reason is not None:
+                        return CommandResult(False, reason)
                 device.set_power(value)
             elif action == "volume" and isinstance(device, AbsoluteVolumeControl):
                 device.set_volume(value)
