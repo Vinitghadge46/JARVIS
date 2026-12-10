@@ -1,6 +1,7 @@
 """Exercise the real settings and protocol clients without network access."""
 
 import json
+from email.message import Message
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -26,6 +27,8 @@ def _http_reply(body):
     reply = MagicMock()
     response = reply.__enter__.return_value
     response.status = 200
+    response.headers = Message()
+    response.headers['Content-Length'] = str(len(body))
     response.read.return_value = body
     return reply
 

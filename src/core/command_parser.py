@@ -11,7 +11,7 @@ class CommandSyntaxError(ValueError):
 class Command:
     action: str
     target: str | None = None
-    value: bool | int | None = None
+    value: bool | int | str | None = None
 
 
 def parse_command(text: str) -> Command:
@@ -23,12 +23,14 @@ def parse_command(text: str) -> Command:
         return Command(words[0])
     if len(words) == 2:
         action, target = words
-        if action == "status":
-            return Command("status", target)
+        if action in ("status", "recover"):
+            return Command(action, target)
         if action in ("mute", "unmute"):
             return Command("mute", target, action == "mute")
     if len(words) == 3 and words[0] == "turn" and words[1] in ("on", "off"):
         return Command("power", words[2], words[1] == "on")
+    if len(words) == 3 and words[0] == "volume" and words[1] in ("up", "down"):
+        return Command("relative_volume", words[2], words[1])
     if len(words) == 4 and words[0] == "set":
         _, target, action, raw = words
         if action in ("volume", "brightness"):

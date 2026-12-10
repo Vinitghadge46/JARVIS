@@ -93,9 +93,24 @@ class HTTPTransport:
                 status = response.status
                 if status != 200:
                     self._reject_status(status)
+                lengths = response.headers.get_all("Content-Length") or []
+                encodings = response.headers.get_all("Transfer-Encoding") or []
+                if lengths and encodings or len(lengths) > 1:
+                    raise NetworkError("Invalid device response framing")
+                if encodings and encodings != ["chunked"]:
+                    raise NetworkError("Unsupported device response framing")
+                expected = None
+                if lengths:
+                    if not re.fullmatch(r"[0-9]{1,10}", lengths[0]):
+                        raise NetworkError("Invalid device response length")
+                    expected = int(lengths[0])
+                    if expected > self._max_response_bytes:
+                        raise ResponseTooLarge("Device response exceeds byte limit")
                 data = response.read(self._max_response_bytes + 1)
                 if len(data) > self._max_response_bytes:
                     raise ResponseTooLarge("Device response exceeds byte limit")
+                if expected is not None and len(data) != expected:
+                    raise NetworkError("Incomplete device response")
                 return HTTPResponse(status, data)
         except urllib.error.HTTPError as error:
             status = error.code
