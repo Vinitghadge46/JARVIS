@@ -23,5 +23,11 @@ class DeviceManager:
             raise KeyError(f"Unknown device: {device_id}")
         return self._devices[device_id]
 
+    def restore_virtual(self, device: VirtualDevice) -> None:
+        """Replace one existing virtual instance with its reconstructed snapshot."""
+        if not isinstance(device, VirtualDevice) or not isinstance(self.get(device.device_id), VirtualDevice):
+            raise ValueError("Only an existing virtual device can be restored")
+        self._devices[device.device_id] = device
+
     def list_devices(self) -> tuple[BaseDevice, ...]:
         return tuple(self._devices.values())

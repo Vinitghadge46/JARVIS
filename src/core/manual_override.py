@@ -95,6 +95,13 @@ class ManualOverrides:
     def committed_cancellation(self, event):
         del self._active[event.override.key]
 
+    def verify_storage(self):
+        """Check that active protection still matches the committed rows."""
+        expected = sorted((*override.key, override.started_at.isoformat(), override.seconds)
+                          for override, _ in self._active.values())
+        if self.store.load_overrides() != expected:
+            raise ValueError("Current overrides do not match committed rows")
+
     def expire(self):
         tick = self.monotonic()
         expired = [override for override, deadline in self._active.values() if tick >= deadline]

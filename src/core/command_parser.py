@@ -46,6 +46,8 @@ def parse_persistent_command(text):
         if len(words) != 4 or words[3] not in OVERRIDE_FIELDS:
             raise CommandSyntaxError("Use cancel override <device> <powered|muted|volume|brightness>")
         return OverrideCancellation(words[2], words[3])
+    if len(words) == 3 and words[:2] == ["recover", "virtual"]:
+        return Command("recover_virtual", words[2])
     return parse_command(text)
 
 

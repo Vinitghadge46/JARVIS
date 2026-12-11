@@ -162,7 +162,7 @@ class ConflictResolutionTests(unittest.TestCase):
         with patch.object(self.light(), "set_brightness", wraps=self.light().set_brightness,
                           side_effect=[ValueError("simulated rejection"), DEFAULT]):
             outcomes = scheduler.tick()
-        self.assertEqual([outcome.status for outcome in outcomes], ["failed", "applied"])
+        self.assertEqual([outcome.status for outcome in outcomes], ["execution_failed", "applied"])
         self.assertEqual(self.light().status()["brightness"], 60)
 
     def test_manual_exit_leaves_due_occurrences_unclaimed(self):
@@ -178,8 +178,8 @@ class ConflictResolutionTests(unittest.TestCase):
         scheduler = self.scheduler([("would-conflict", self.now, "set light brightness 60")])
         record = self.state.record
 
-        def commit_then_raise(*args):
-            record(*args)
+        def commit_then_raise(*args, **kwargs):
+            record(*args, **kwargs)
             raise sqlite3.OperationalError("simulated loss of commit acknowledgement")
 
         with patch.object(self.state, "record", side_effect=commit_then_raise) as write:
@@ -203,7 +203,7 @@ class ConflictResolutionTests(unittest.TestCase):
             db.execute("CREATE TRIGGER reject_volume BEFORE INSERT ON command_history "
                        "WHEN NEW.action='volume' BEGIN SELECT RAISE(ABORT, 'test'); END")
         outcomes = scheduler.tick()
-        self.assertEqual([outcome.status for outcome in outcomes], ["partial_failure", "failed"])
+        self.assertEqual([outcome.status for outcome in outcomes], ["partial_failure", "uncertain"])
         self.assertEqual(outcomes[0].automation_outcomes[0].status, "aborted")
         self.assertTrue(scheduler.stopped)
         self.assertIn("unclaimed", scheduler.next_due)

@@ -14,6 +14,7 @@ from src.core.persistent_session import PersistentSession
 
 
 def _report_turn(engine, scheduler, command, write):
+    was_stopped = scheduler.stopped
     result, scheduled = scheduler.run_turn(command)
     for outcome in scheduled:
         write(f"SCHEDULE: {outcome.schedule_id}: {outcome.status}")
@@ -31,8 +32,11 @@ def _report_turn(engine, scheduler, command, write):
         if engine.event_failures:
             write("JARVIS: Warning: event handler failed.")
     if scheduler.stopped:
-        write("JARVIS: Scheduler stopped after command failure.")
-        return 1
+        if not scheduler.manual_fallback:
+            write("JARVIS: Scheduler stopped after command failure.")
+            return 1
+        if not was_stopped:
+            write("JARVIS: Automation paused after a schedule storage error. Manual control is available.")
     if result is not None and result.should_exit:
         return 0 if result.ok else 1
     return None
@@ -203,6 +207,11 @@ def main():
     stopped = threading.Event()
     acknowledged = threading.Event()
     try:
+        if session.blocked_devices:
+            print("JARVIS: Pending virtual operations block " + ", ".join(session.blocked_devices)
+                  + ". Use recover virtual <device> after checking status.")
+        if scheduler.interrupted_occurrences:
+            print(f"JARVIS: Found {len(scheduler.interrupted_occurrences)} incomplete schedule occurrences.")
         if sys.platform == "win32" and sys.stdin.isatty() and sys.stdout.isatty():
             import msvcrt
             from time import sleep

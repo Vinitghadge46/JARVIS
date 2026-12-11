@@ -190,13 +190,15 @@ class ManualOverrideTests(unittest.TestCase):
         self.session = self.restart()
         self.assertEqual(self.brightness(), 52)
         self.assertEqual(self.state.load_overrides()[0][3], 100)
+        self.assertEqual(self.session.blocked_devices, ("demo-light",))
+        self.assertTrue(self.manual("recover virtual light").ok)
         self.assertEqual(self.automatic("set light brightness 25").status, "override_suppressed")
 
     def test_setter_rejection_does_not_activate_override(self):
         light = self.session.manager.get("demo-light")
         with patch.object(light, "set_brightness", side_effect=ValueError("simulated rejection")):
             result = self.manual("override 10 set light brightness 25")
-        self.assertIs(result.outcome, CommandOutcome.REJECTED)
+        self.assertIs(result.outcome, CommandOutcome.FAILED)
         self.assertEqual(self.brightness(), 100)
         self.assertEqual(self.state.load_overrides(), [])
         self.assertEqual(self.events(), [])
@@ -238,6 +240,7 @@ class ManualOverrideTests(unittest.TestCase):
         with closing(self.state.connect()) as db, db:
             db.execute("DROP TABLE override_events")
             db.execute("DROP TABLE manual_overrides")
+            db.execute("DROP TABLE operation_intents")
             db.execute("PRAGMA user_version=2")
         self.state = StateStore(self.state.path)
         self.session = self.restart()

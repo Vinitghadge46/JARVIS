@@ -13,8 +13,9 @@ class StateStore:
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1, 2, 3):
+            if version not in (0, 1, 2, 3, 4):
                 raise sqlite3.DatabaseError("Unsupported database schema version")
+            self._verify_schema_tables(db, version)
             db.execute("""CREATE TABLE IF NOT EXISTS devices (
                 device_id TEXT PRIMARY KEY, kind TEXT NOT NULL,
                 snapshot TEXT NOT NULL)""")
@@ -37,22 +38,87 @@ class StateStore:
                 db.execute("""CREATE TABLE override_events (
                     id INTEGER PRIMARY KEY, timestamp TEXT NOT NULL, device_id TEXT NOT NULL,
                     property TEXT NOT NULL, kind TEXT NOT NULL)""")
-                db.execute("PRAGMA user_version = 3")
+            if version < 4:
+                db.execute("""CREATE TABLE operation_intents (
+                    operation_id TEXT PRIMARY KEY NOT NULL, started_at TEXT NOT NULL,
+                    device_id TEXT NOT NULL, origin TEXT NOT NULL, action TEXT NOT NULL,
+                    status TEXT NOT NULL, finished_at TEXT)""")
+                db.execute("PRAGMA user_version = 4")
+
+    @staticmethod
+    def _verify_schema_tables(db, version):
+        tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        introduced = (
+            {"devices", "command_history"},
+            {"automation_rules", "schedules", "schedule_occurrences"},
+            {"manual_overrides", "override_events"},
+            {"operation_intents"},
+        )
+        if any(not required <= tables for required in introduced[:version]):
+            raise sqlite3.DatabaseError("Required virtual database table is missing")
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=2)
 
     def load(self):
         with closing(self.connect()) as db:
-            return [(kind, json.loads(snapshot)) for kind, snapshot in
-                    db.execute("SELECT kind, snapshot FROM devices ORDER BY device_id")]
+            rows = db.execute("SELECT device_id, kind, snapshot FROM devices ORDER BY device_id").fetchall()
+        result = []
+        for device_id, kind, snapshot in rows:
+            state = json.loads(snapshot)
+            if not isinstance(state, dict) or state.get("device_id") != device_id:
+                raise ValueError("Saved device identity mismatch")
+            result.append((kind, state))
+        return result
 
-    def record(self, devices, action: str, ok: bool, *, override_event=None):
-        """Commit snapshots, history and an optional override event together."""
+    @staticmethod
+    def _device_rows(devices):
+        return [(d.device_id, type(d).__name__, json.dumps(d.status())) for d in devices]
+
+    def verify_integrity(self):
+        with closing(self.connect()) as db:
+            if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                raise sqlite3.DatabaseError("Virtual database integrity check failed")
+
+    def begin_operation(self, intent, devices):
+        """Commit a pending intent before invoking a virtual device setter."""
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM devices LIMIT 1").fetchone() is None:
+                # Establish the initial simulated baseline even if the first command is interrupted.
+                db.executemany("INSERT INTO devices VALUES (?, ?, ?)", self._device_rows(devices))
+            if db.execute("SELECT 1 FROM devices WHERE device_id=?", (intent.device_id,)).fetchone() is None:
+                raise sqlite3.DatabaseError("Missing committed device snapshot")
+            db.execute("INSERT INTO operation_intents VALUES (?, ?, ?, ?, ?, 'pending', NULL)",
+                       (intent.operation_id, intent.started_at, intent.device_id, intent.origin, intent.action))
+
+    def operation_rows(self):
+        with closing(self.connect()) as db:
+            return db.execute("SELECT operation_id, started_at, device_id, origin, action, status, finished_at "
+                              "FROM operation_intents ORDER BY rowid").fetchall()
+
+    @staticmethod
+    def _finish_operations(db, operation_ids, status):
+        now = datetime.now(timezone.utc).isoformat()
+        for operation_id in operation_ids:
+            changed = db.execute("UPDATE operation_intents SET status=?, finished_at=? "
+                                 "WHERE operation_id=? AND status='pending'",
+                                 (status, now, operation_id)).rowcount
+            if changed != 1:
+                raise sqlite3.DatabaseError("Missing pending virtual operation")
+        db.execute("DELETE FROM operation_intents WHERE status<>'pending' AND rowid IN "
+                   "(SELECT rowid FROM operation_intents WHERE status<>'pending' "
+                   "ORDER BY rowid DESC LIMIT -1 OFFSET 2048)")
+
+    def recover_operations(self, operation_ids):
+        with closing(self.connect()) as db, db:
+            self._finish_operations(db, operation_ids, "recovered")
+
+    def record(self, devices, action: str, ok: bool, *, override_event=None, operation_id=None):
+        """Commit snapshots, history, override changes and operation outcome together."""
         if override_event is not None and not ok:
             raise ValueError("Override changes require a successful command")
-        rows = [(d.device_id, type(d).__name__, json.dumps(d.status()))
-                for d in devices]
+        rows = self._device_rows(devices)
         with closing(self.connect()) as db, db:
             db.execute("DELETE FROM devices")
             db.executemany("INSERT INTO devices VALUES (?, ?, ?)", rows)
@@ -60,6 +126,8 @@ class StateStore:
                        (datetime.now(timezone.utc).isoformat(), action, int(ok)))
             if override_event is not None:
                 self._write_override_events(db, (override_event,))
+            if operation_id is not None:
+                self._finish_operations(db, (operation_id,), "verified" if ok else "failed")
 
     def load_overrides(self):
         with closing(self.connect()) as db:

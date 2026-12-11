@@ -37,6 +37,7 @@ class CommandResult:
     should_exit: bool = False
     outcome: CommandOutcome | None = None
     conflict: ConflictDisposition | None = None
+    operation_id: str | None = None
 
     def __post_init__(self):
         # Preserve legacy construction for deterministic virtual commands.
@@ -55,6 +56,10 @@ class CommandResult:
     def status(self):
         if self.conflict is not None:
             return self.conflict.value
+        if self.outcome is CommandOutcome.UNKNOWN:
+            return "uncertain"
+        if self.outcome is CommandOutcome.FAILED:
+            return "execution_failed"
         return "applied" if self.ok else "failed"
 
 
@@ -176,6 +181,8 @@ class CommandDispatcher:
                     raise DeviceOfflineError(f"{device_id} is offline")
                 mutation = VirtualMutation(device_id, action, value)
                 conflict = virtual_guard(mutation, snapshot.get(mutation.property_key[1]))
+                if isinstance(conflict, CommandResult):
+                    return conflict
                 if conflict is ConflictDisposition.SUPPRESSED:
                     return CommandResult(False, "Conflicting write suppressed for this turn",
                                          conflict=conflict)
@@ -218,6 +225,7 @@ class CommandDispatcher:
             CommandOutcome.VERIFIED: "Verified TV-reported state; physical audio effect not independently verified",
             CommandOutcome.ACKNOWLEDGED: "Acknowledged; physical effect not verified",
             CommandOutcome.REJECTED: "Physical operation rejected",
+            CommandOutcome.FAILED: "Physical operation failed",
             CommandOutcome.UNKNOWN: "Physical outcome unknown; do not retry",
         }
         return CommandResult(

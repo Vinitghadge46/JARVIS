@@ -14,6 +14,7 @@ from src.core.command_dispatcher import CommandResult
 class AutomationOutcome:
     rule_id: str
     status: str
+    operation_id: str | None = None
 
 
 @dataclass
@@ -101,7 +102,7 @@ class AutomationEngine:
                 chain.outcomes.append(AutomationOutcome(rule.rule_id, "condition_skipped"))
                 continue
             outcome = self._execute(chain, rule.action, CommandOrigin.AUTOMATION)
-            chain.outcomes.append(AutomationOutcome(rule.rule_id, outcome.status))
+            chain.outcomes.append(AutomationOutcome(rule.rule_id, outcome.status, outcome.operation_id))
             if outcome.should_exit:
                 chain.terminal = outcome
                 self.abort_deferred()
@@ -123,6 +124,13 @@ class AutomationEngine:
         with self.turn():
             chain = self.start_chain(text, origin)
             return self.drain() or chain.result
+
+    def execute_manual_only(self, text):
+        """Keep manual controls available while the scheduler and rules are paused."""
+        self.show_chain(CommandChain(ActionQueue(self.limit)))
+        result = self.session.execute_text(text)
+        self.event_failures = self.session.last_event_failures
+        return result
 
     def close(self):
         self.session.event_bus.unsubscribe("device.changed", self._on_event)

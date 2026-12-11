@@ -4,7 +4,7 @@ from contextlib import closing
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from src.core.automation_rule import Rule, Trigger, Condition
-from src.core.scheduler import Schedule, utc
+from src.core.scheduler import Schedule, ScheduleStateError, utc
 
 
 def stamp(value):
@@ -98,19 +98,41 @@ class AutomationStore:
             changed = db.execute("UPDATE schedules SET next_due=? WHERE schedule_id=? AND next_due=?",
                                  (stamp(next_due), schedule_id, stamp(due))).rowcount
             if not changed:
-                raise ValueError("Schedule cursor changed; restart required")
+                raise ScheduleStateError("Schedule cursor changed; restart required")
             db.execute("INSERT INTO schedule_occurrences VALUES (?, ?, 'claimed')",
                        (schedule_id, stamp(due)))
 
     def finish(self, schedule_id, due, status):
-        if status not in ("applied", "failed", "partial_failure", "condition_skipped",
+        if status not in ("applied", "failed", "execution_failed", "uncertain", "partial_failure", "condition_skipped",
                           "conflict_suppressed", "override_suppressed", "coalesced"):
             raise ValueError("Invalid occurrence status")
         with closing(self.store.connect()) as db, db:
             changed = db.execute("UPDATE schedule_occurrences SET status=? WHERE schedule_id=? AND due=? AND status='claimed'",
                                  (status, schedule_id, stamp(due))).rowcount
             if not changed:
-                raise ValueError("Occurrence not claimed")
+                raise ScheduleStateError("Occurrence not claimed")
+
+    def incomplete_claims(self, schedules):
+        """Inspect claimed occurrences without altering their cursors or replaying them."""
+        definitions = {schedule.schedule_id: (schedule, next_due) for schedule, next_due in schedules}
+        with closing(self.store.connect()) as db:
+            rows = db.execute("SELECT schedule_id, due FROM schedule_occurrences "
+                              "WHERE status='claimed' ORDER BY rowid").fetchall()
+        result = []
+        for schedule_id, raw_due in rows:
+            if schedule_id not in definitions:
+                raise ValueError("Incomplete occurrence has no schedule definition")
+            schedule, next_due = definitions[schedule_id]
+            due = instant(raw_due)
+            if due is None or stamp(due) != raw_due or due < schedule.first:
+                raise ValueError("Invalid incomplete schedule occurrence")
+            if schedule.interval is None:
+                if due != schedule.first or next_due is not None:
+                    raise ValueError("Unconsumed incomplete one-shot occurrence")
+            elif next_due is None or due >= next_due or (due - schedule.first) % schedule.interval:
+                raise ValueError("Unconsumed incomplete recurring occurrence")
+            result.append((schedule_id, due))
+        return tuple(result)
 
     def history(self):
         with closing(self.store.connect()) as db:

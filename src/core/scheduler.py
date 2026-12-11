@@ -15,6 +15,10 @@ def utc(value):
     return value.astimezone(timezone.utc)
 
 
+class ScheduleStateError(ValueError):
+    """An occurrence or its cursor no longer matches the expected schedule state."""
+
+
 @dataclass(frozen=True)
 class Schedule:
     schedule_id: str
@@ -43,6 +47,7 @@ class ScheduledOutcome:
     status: str
     automation_outcomes: tuple[AutomationOutcome, ...] = ()
     suppressed_rules: int = 0
+    operation_id: str | None = None
 
 
 class Scheduler:
@@ -56,12 +61,15 @@ class Scheduler:
             raise ValueError("Duplicate schedule ID")
         self.next_due = {s.schedule_id: s.first for s in self.schedules}
         self.store = store
+        self.interrupted_occurrences = ()
         if store is not None:
             saved = store.schedules()
             if tuple(s for s, _ in saved) != self.schedules:
                 raise ValueError("Schedule definitions do not match storage")
             self.next_due = {s.schedule_id: due for s, due in saved if due is not None}
+            self.interrupted_occurrences = store.incomplete_claims(saved)
         self.stopped = False
+        self.manual_fallback = False
         self.active = False
 
     def tick(self):
@@ -72,10 +80,14 @@ class Scheduler:
         """Run one ready manual command, due schedules, then their queued rules."""
         if self.active:
             raise RuntimeError("Nested scheduler tick")
-        if self.stopped:
+        if self.stopped and (not self.manual_fallback or manual_command is None):
             return None, []
         self.active = True
         try:
+            if self.stopped:
+                result = self.engine.execute_manual_only(manual_command)
+                self.manual_fallback = not self.engine.session.storage_uncertain
+                return result, []
             with self.engine.turn():
                 return self._run_turn(utc(self.clock()), manual_command)
         finally:
@@ -100,7 +112,8 @@ class Scheduler:
         else:
             self.stopped = self.engine.drain() is not None
         for index, schedule, due, chain in deferred:
-            failed = any(outcome.status in ("failed", "aborted") for outcome in chain.outcomes)
+            failed = any(outcome.status in ("failed", "execution_failed", "uncertain", "aborted")
+                         for outcome in chain.outcomes)
             status = "partial_failure" if failed else chain.result.status
             outcomes[index] = self._finish(schedule, due, status, chain)
         if manual is not None:
@@ -117,8 +130,8 @@ class Scheduler:
                 continue
             try:
                 self._claim(schedule, due, now)
-            except (sqlite3.Error, OSError, ValueError):
-                self.stopped = True
+            except (sqlite3.Error, OSError, ValueError) as error:
+                self._stop_on_store_error(error)
                 outcomes.append(ScheduledOutcome(schedule.schedule_id, "storage_failed"))
                 break
             if not conditions_match(schedule.conditions, self.engine.session.manager):
@@ -147,12 +160,26 @@ class Scheduler:
             self.next_due[schedule.schedule_id] = next_due
 
     def _finish(self, schedule, due, status, chain=None):
-        if self.store is not None:
+        if self.store is not None and not (self.manual_fallback or self.engine.session.storage_uncertain):
             try:
                 self.store.finish(schedule.schedule_id, due, status)
-            except (sqlite3.Error, OSError, ValueError):
-                self.stopped = True
+            except (sqlite3.Error, OSError, ValueError) as error:
+                self._stop_on_store_error(error)
                 status = "storage_failed"
         return ScheduledOutcome(schedule.schedule_id, status,
                                 tuple(chain.outcomes) if chain else (),
-                                chain.queue.suppressed if chain else 0)
+                                chain.queue.suppressed if chain else 0,
+                                chain.result.operation_id if chain else None)
+
+    def _stop_on_store_error(self, error):
+        self.stopped = True
+        session = self.engine.session
+        if isinstance(error, (sqlite3.IntegrityError, ScheduleStateError)):
+            try:
+                session.verify_committed_state()
+            except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
+                pass
+            else:
+                self.manual_fallback = True
+                return
+        session.storage_failure("schedule.storage", CommandOrigin.SCHEDULE.value)
