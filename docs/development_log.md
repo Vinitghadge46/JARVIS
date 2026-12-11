@@ -253,3 +253,22 @@ The owner approved the polling-turn design and deferred rule execution. A pollin
 `git pull --ff-only`, revision and status checks verified clean `main` at `3e9f0469c8e99bbe2c81b5dc9782c49273ff657b`. The bare `python` alias did not start Python. `py -3.12 -m unittest discover -s tests -q` verified 285 baseline tests. `git switch -c` created `feature/phase-3-completion`. The project interpreter `./.venv/Scripts/python.exe --version` reported Python 3.12.10. Using that interpreter, focused `unittest` discovery passed 14 conflict tests, 18 scheduler and console tests, and 22 automation and persistence tests. Full discovery passed 300 tests. The physical CLI's argument rejection output is expected from a test. `git diff` and `git diff --check` cover the code, tests and documentation review before the local checkpoint.
 
 The phase uses the standard library and local temporary databases for testing. The physical dispatcher, hardware recovery marker and process lock remain outside arbitration. Testing of the Windows editor used a mocked keyboard. Full deployment acceptance is still pending. The next milestone is owner review of the proposed time-limited manual override.
+
+## Phase 3E.4 — Manual override
+
+The owner approved a persisted property override. Using the committed device snapshot as the protected value keeps ordinary manual control available without copying the value into a second table. The SQLite row records the deadline, and its activation is part of the transaction that saves the manual device write. Monotonic deadlines isolate the running process from wall-clock changes. Restart uses local UTC with the original duration as a cap. [Timing and storage decisions](architecture.md#phase-3e4--manual-override)
+
+| File | Role |
+| --- | --- |
+| `src/core/manual_override.py` | `ManualOverride` validates stored scope fields and time bounds. `ManualOverrides` restores active timers, compares automatic writes with the current property state, and prepares activation, expiration, and cancellation events for SQLite. |
+| `src/core/command_parser.py` | `parse_persistent_command` validates explicitly timed manual activation and cancellation requests. It returns a parsed write, an override request, or a syntax error. |
+| `src/core/command_dispatcher.py`, `src/core/conflict_resolver.py` | The virtual guard receives the canonical scope and current value after dispatcher checks. The shared disposition enum carries `override_suppressed` through the result API. |
+| `src/core/persistent_session.py` | Applies manual-origin checks, stages activation around dispatch, and updates the timer only after `StateStore.record` succeeds. Handles expiration and cancellation and stops on an uncertain write. |
+| `src/core/state_store.py`, `src/core/automation_store.py` | Migrate to schema 3, store bounded lifecycle history, commit changes atomically, and finalize suppressed occurrences without replay. |
+| `src/core/scheduler.py`, `src/scheduler_cli.py` | Check for expiration on polls with no manual input and report any failure before admitting new scheduled work. |
+| `tests/test_manual_override.py`, `tests/test_automation_store.py` | Test input, timing, restart, migration, permissions, safety, arbitration, and injected failures with temporary databases. |
+| `README.md`, `docs/architecture.md`, `docs/development_log.md` | Describe the owner commands, timing model, and verification. These files have no runtime interfaces. |
+
+`git status` and `git rev-parse` verified the clean Phase 3E.3 checkpoint. `git ls-remote` showed that the live frozen branch and PR #9 head both match the local remote-tracking ref at `b2c582d3f27382e39cfd2300da0e78cdf003f0d6`. The older local branch at `87171efa5badeb6f3124fc06d2fdf2057911cd96` is seven commits behind. The query updated no refs. Focused `unittest` discovery with the Python 3.12.10 virtual environment passed 18 override, 14 conflict, and 12 persistence tests. Full discovery passed 318 tests. A simulated rollback left both state and activation unchanged. A simulated lost commit response stopped the session and a restart found both parts of the atomic write. `git diff` and `git diff --check` cover the code, tests, and documentation review before the local checkpoint.
+
+The suite used temporary databases and mocked hardware. The offline clock model depends on accurate wall time at restart. Full deployment acceptance remains pending. The next milestone is owner review of failure detection and recovery.

@@ -2,6 +2,9 @@
 from dataclasses import dataclass
 import re
 
+from src.core.manual_override import MAX_OVERRIDE_SECONDS, OVERRIDE_FIELDS
+from src.core.permissions import DEVICE_ACTIONS
+
 
 class CommandSyntaxError(ValueError):
     """Input does not match the supported command grammar."""
@@ -12,6 +15,38 @@ class Command:
     action: str
     target: str | None = None
     value: bool | int | str | None = None
+
+
+@dataclass(frozen=True)
+class OverrideActivation:
+    command: Command
+    seconds: int
+
+
+@dataclass(frozen=True)
+class OverrideCancellation:
+    target: str
+    field: str
+
+
+def parse_persistent_command(text):
+    """Parse virtual persistent commands, including explicit override controls."""
+    if not isinstance(text, str) or len(text) > 256:
+        return parse_command(text)
+    words = text.lower().split()
+    if words[:1] == ["override"]:
+        if (len(words) < 3 or not re.fullmatch(r"[1-9][0-9]{0,3}", words[1])
+                or not 1 <= int(words[1]) <= MAX_OVERRIDE_SECONDS):
+            raise CommandSyntaxError("Override duration must be 1 to 3600 whole seconds")
+        command = parse_command(" ".join(words[2:]))
+        if command.action not in DEVICE_ACTIONS:
+            raise CommandSyntaxError("Override requires an absolute device write")
+        return OverrideActivation(command, int(words[1]))
+    if words[:2] == ["cancel", "override"]:
+        if len(words) != 4 or words[3] not in OVERRIDE_FIELDS:
+            raise CommandSyntaxError("Use cancel override <device> <powered|muted|volume|brightness>")
+        return OverrideCancellation(words[2], words[3])
+    return parse_command(text)
 
 
 def parse_command(text: str) -> Command:

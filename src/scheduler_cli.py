@@ -23,6 +23,7 @@ def _report_turn(engine, scheduler, command, write):
             write("JARVIS: Warning: automation loop or limit suppressed actions.")
     if result is not None:
         write(("JARVIS: " if result.ok else "JARVIS: Error: ") + result.message)
+    if result is not None and command is not None:
         for outcome in engine.outcomes:
             write(f"AUTOMATION: {outcome.rule_id}: {outcome.status}")
         if engine.queue.suppressed:

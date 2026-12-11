@@ -26,6 +26,10 @@ HELP = """Commands:
 Devices: tv, light (or demo-tv, demo-light)"""
 
 
+def canonical_device_id(target):
+    return {"tv": "demo-tv", "light": "demo-light"}.get(target, target)
+
+
 @dataclass(frozen=True)
 class CommandResult:
     ok: bool
@@ -112,7 +116,7 @@ class CommandDispatcher:
             return CommandResult(False, "Expected an integer from 0 to 100")
         if action == "relative_volume" and (type(value) is not str or value not in ("up", "down")):
             return CommandResult(False, "Expected up or down")
-        device_id = {"tv": "demo-tv", "light": "demo-light"}.get(target, target)
+        device_id = canonical_device_id(target)
         try:
             device = self._manager.get(device_id)
             if action == "recover":
@@ -167,14 +171,19 @@ class CommandDispatcher:
             else:
                 return CommandResult(False, "Action not supported by this device")
             if virtual_guard is not None:
-                if not device.status()["online"]:
+                snapshot = device.status()
+                if not snapshot["online"]:
                     raise DeviceOfflineError(f"{device_id} is offline")
-                conflict = virtual_guard(VirtualMutation(device_id, action, value))
+                mutation = VirtualMutation(device_id, action, value)
+                conflict = virtual_guard(mutation, snapshot.get(mutation.property_key[1]))
                 if conflict is ConflictDisposition.SUPPRESSED:
                     return CommandResult(False, "Conflicting write suppressed for this turn",
                                          conflict=conflict)
+                if conflict is ConflictDisposition.OVERRIDE_SUPPRESSED:
+                    return CommandResult(False, "Conflicting write suppressed by active manual override",
+                                         conflict=conflict)
                 if conflict is ConflictDisposition.COALESCED:
-                    return CommandResult(True, "Identical write already committed this turn",
+                    return CommandResult(True, "Identical write already satisfied",
                                          conflict=conflict)
             operation(value)
             return CommandResult(True, json.dumps(device.status(), sort_keys=True))

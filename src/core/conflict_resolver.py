@@ -5,6 +5,7 @@ from enum import Enum
 
 class ConflictDisposition(str, Enum):
     SUPPRESSED = "conflict_suppressed"
+    OVERRIDE_SUPPRESSED = "override_suppressed"
     COALESCED = "coalesced"
 
 

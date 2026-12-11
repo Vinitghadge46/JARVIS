@@ -83,7 +83,12 @@ class Scheduler:
 
     def _run_turn(self, now, manual_command):
         manual = None
-        if manual_command is not None:
+        if manual_command is None:
+            failure = self.engine.session.expire_overrides(origin=CommandOrigin.SCHEDULE)
+            if failure is not None:
+                self.stopped = True
+                return failure, []
+        else:
             manual = self.engine.start_chain(manual_command, CommandOrigin.MANUAL)
             if manual.result.should_exit:
                 self.stopped = not manual.result.ok
