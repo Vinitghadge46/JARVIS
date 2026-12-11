@@ -13,22 +13,15 @@ from src.core.automation_store import AutomationStore
 from src.core.persistent_session import PersistentSession
 
 
-def run_loop(engine, scheduler, commands, write=print, acknowledged=None):
-    write("JARVIS scheduler ready. Type help or exit.")
-    while True:
-        for outcome in scheduler.tick():
-            write(f"SCHEDULE: {outcome.schedule_id}: {outcome.status}")
-        if scheduler.stopped:
-            write("JARVIS: Scheduler stopped after command failure.")
-            return 1
-        try:
-            command = commands.get(timeout=0.2)
-        except queue.Empty:
-            continue
-        if command is None:
-            write("JARVIS: Shutting down.")
-            return 0
-        result = engine.execute_text(command)
+def _report_turn(engine, scheduler, command, write):
+    result, scheduled = scheduler.run_turn(command)
+    for outcome in scheduled:
+        write(f"SCHEDULE: {outcome.schedule_id}: {outcome.status}")
+        for rule in outcome.automation_outcomes:
+            write(f"AUTOMATION: {rule.rule_id}: {rule.status}")
+        if outcome.suppressed_rules:
+            write("JARVIS: Warning: automation loop or limit suppressed actions.")
+    if result is not None:
         write(("JARVIS: " if result.ok else "JARVIS: Error: ") + result.message)
         for outcome in engine.outcomes:
             write(f"AUTOMATION: {outcome.rule_id}: {outcome.status}")
@@ -36,9 +29,29 @@ def run_loop(engine, scheduler, commands, write=print, acknowledged=None):
             write("JARVIS: Warning: automation loop or limit suppressed actions.")
         if engine.event_failures:
             write("JARVIS: Warning: event handler failed.")
-        if result.should_exit:
-            return 0 if result.ok else 1
-        if acknowledged is not None:
+    if scheduler.stopped:
+        write("JARVIS: Scheduler stopped after command failure.")
+        return 1
+    if result is not None and result.should_exit:
+        return 0 if result.ok else 1
+    return None
+
+
+def run_loop(engine, scheduler, commands, write=print, acknowledged=None):
+    write("JARVIS scheduler ready. Type help or exit.")
+    while True:
+        try:
+            command = commands.get(timeout=0.2)
+        except queue.Empty:
+            command = None
+        else:
+            if command is None:
+                write("JARVIS: Shutting down.")
+                return 0
+        exit_code = _report_turn(engine, scheduler, command, write)
+        if exit_code is not None:
+            return exit_code
+        if command is not None and acknowledged is not None:
             acknowledged.set()
 
 
@@ -122,25 +135,12 @@ class WindowsConsole:
 def run_windows(engine, scheduler, console, sleep):
     console.message("JARVIS scheduler ready. Type help or exit.")
     while True:
-        for outcome in scheduler.tick():
-            console.message(f"SCHEDULE: {outcome.schedule_id}: {outcome.status}")
-        if scheduler.stopped:
-            console.message("JARVIS: Scheduler stopped after command failure.")
-            return 1
         command = console.poll()
+        exit_code = _report_turn(engine, scheduler, command, console.message)
+        if exit_code is not None:
+            return exit_code
         if command is None:
             sleep(0.05)
-            continue
-        result = engine.execute_text(command)
-        console.message(("JARVIS: " if result.ok else "JARVIS: Error: ") + result.message)
-        for outcome in engine.outcomes:
-            console.message(f"AUTOMATION: {outcome.rule_id}: {outcome.status}")
-        if engine.queue.suppressed:
-            console.message("JARVIS: Warning: automation loop or limit suppressed actions.")
-        if engine.event_failures:
-            console.message("JARVIS: Warning: event handler failed.")
-        if result.should_exit:
-            return 0 if result.ok else 1
 
 
 def read_commands(commands, acknowledged, stopped, read=input):

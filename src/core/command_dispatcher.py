@@ -5,6 +5,7 @@ from src.communication.errors import TransportError, ProtocolError
 from src.core.permissions import CommandOrigin, PermissionPolicy
 from src.core.command_parser import Command
 from src.core.command_outcome import CommandOutcome
+from src.core.conflict_resolver import ConflictDisposition, VirtualMutation
 from src.core.hardware_policy import HardwarePolicy
 from src.core.safety_policy import DeviceSafetyPolicy
 from src.core.device_manager import DeviceManager
@@ -31,6 +32,7 @@ class CommandResult:
     message: str
     should_exit: bool = False
     outcome: CommandOutcome | None = None
+    conflict: ConflictDisposition | None = None
 
     def __post_init__(self):
         # Preserve legacy construction for deterministic virtual commands.
@@ -44,6 +46,12 @@ class CommandResult:
             raise ValueError("Invalid command outcome")
         if self.ok != (outcome in (CommandOutcome.VERIFIED, CommandOutcome.ACKNOWLEDGED)):
             raise ValueError("Command result conflicts with outcome")
+
+    @property
+    def status(self):
+        if self.conflict is not None:
+            return self.conflict.value
+        return "applied" if self.ok else "failed"
 
 
 class CommandDispatcher:
@@ -71,7 +79,8 @@ class CommandDispatcher:
             if not isinstance(device, VirtualDevice):
                 raise ValueError("Device safety limits require a virtual device")
 
-    def execute(self, command: Command, *, origin=CommandOrigin.MANUAL, confirm=None, recover_confirm=None) -> CommandResult:
+    def execute(self, command: Command, *, origin=CommandOrigin.MANUAL, confirm=None,
+                recover_confirm=None, virtual_guard=None) -> CommandResult:
         action, target, value = command.action, command.target, command.value
         if not self._policy.allows(origin, action):
             return CommandResult(False, "Permission denied")
@@ -146,17 +155,28 @@ class CommandDispatcher:
                     reason = self._safety.activation_denial_reason(device_id, device.status(), fields)
                     if reason is not None:
                         return CommandResult(False, reason)
-                device.set_power(value)
+                operation = device.set_power
             elif action == "volume" and isinstance(device, AbsoluteVolumeControl):
-                device.set_volume(value)
+                operation = device.set_volume
             elif action == "mute" and isinstance(device, MuteControl):
-                device.set_muted(value)
+                operation = device.set_muted
             elif action == "brightness" and isinstance(device, BrightnessControl):
-                device.set_brightness(value)
+                operation = device.set_brightness
             elif action == "relative_volume" and isinstance(device, RelativeVolumeControl):
-                device.change_volume(value)
+                operation = device.change_volume
             else:
                 return CommandResult(False, "Action not supported by this device")
+            if virtual_guard is not None:
+                if not device.status()["online"]:
+                    raise DeviceOfflineError(f"{device_id} is offline")
+                conflict = virtual_guard(VirtualMutation(device_id, action, value))
+                if conflict is ConflictDisposition.SUPPRESSED:
+                    return CommandResult(False, "Conflicting write suppressed for this turn",
+                                         conflict=conflict)
+                if conflict is ConflictDisposition.COALESCED:
+                    return CommandResult(True, "Identical write already committed this turn",
+                                         conflict=conflict)
+            operation(value)
             return CommandResult(True, json.dumps(device.status(), sort_keys=True))
         except KeyError:
             return CommandResult(False, "Unknown device")

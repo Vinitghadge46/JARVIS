@@ -103,7 +103,8 @@ class AutomationStore:
                        (schedule_id, stamp(due)))
 
     def finish(self, schedule_id, due, status):
-        if status not in ("applied", "failed", "partial_failure", "condition_skipped"):
+        if status not in ("applied", "failed", "partial_failure", "condition_skipped",
+                          "conflict_suppressed", "coalesced"):
             raise ValueError("Invalid occurrence status")
         with closing(self.store.connect()) as db, db:
             changed = db.execute("UPDATE schedule_occurrences SET status=? WHERE schedule_id=? AND due=? AND status='claimed'",

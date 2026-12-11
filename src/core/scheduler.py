@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone, timedelta
 from src.core.command_parser import parse_command
 from src.core.automation_rule import Condition
+from src.core.automation_engine import AutomationOutcome
 from src.core.condition_evaluator import conditions_match
 
 
@@ -40,6 +41,8 @@ class Schedule:
 class ScheduledOutcome:
     schedule_id: str
     status: str
+    automation_outcomes: tuple[AutomationOutcome, ...] = ()
+    suppressed_rules: int = 0
 
 
 class Scheduler:
@@ -62,52 +65,89 @@ class Scheduler:
         self.active = False
 
     def tick(self):
+        """Process a polling turn with no manual input."""
+        return self.run_turn()[1]
+
+    def run_turn(self, manual_command=None):
+        """Run one ready manual command, due schedules, then their queued rules."""
         if self.active:
             raise RuntimeError("Nested scheduler tick")
         if self.stopped:
-            return []
+            return None, []
         self.active = True
         try:
-            now = utc(self.clock())
-            outcomes = []
-            for s in self.schedules:
-                due = self.next_due.get(s.schedule_id)
-                if due is None or now < due:
-                    continue
-                # Consume before execution: no retries or backlog bursts.
-                next_due = None if s.interval is None else due + s.interval * (
-                    (now - due) // s.interval + 1)
-                if self.store is not None:
-                    try:
-                        self.store.claim(s.schedule_id, due, next_due)
-                    except (sqlite3.Error, OSError, ValueError):
-                        self.stopped = True
-                        outcomes.append(ScheduledOutcome(s.schedule_id, "storage_failed"))
-                        break
-                if next_due is None:
-                    del self.next_due[s.schedule_id]
-                else:
-                    self.next_due[s.schedule_id] = next_due
-                if not conditions_match(s.conditions, self.engine.session.manager):
-                    status = "condition_skipped"
-                    stop = False
-                else:
-                    result = self.engine.execute_text(s.action, origin=CommandOrigin.SCHEDULE)
-                    status = "applied" if result.ok else "failed"
-                    if any(o.status == "failed" for o in self.engine.outcomes):
-                        status = "partial_failure" if result.ok else "failed"
-                    stop = result.should_exit
-                if self.store is not None:
-                    try:
-                        self.store.finish(s.schedule_id, due, status)
-                    except (sqlite3.Error, OSError, ValueError):
-                        self.stopped = True
-                        outcomes.append(ScheduledOutcome(s.schedule_id, "storage_failed"))
-                        break
-                outcomes.append(ScheduledOutcome(s.schedule_id, status))
-                if stop:
-                    self.stopped = True
-                    break
-            return outcomes
+            with self.engine.turn():
+                return self._run_turn(utc(self.clock()), manual_command)
         finally:
             self.active = False
+
+    def _run_turn(self, now, manual_command):
+        manual = None
+        if manual_command is not None:
+            manual = self.engine.start_chain(manual_command, CommandOrigin.MANUAL)
+            if manual.result.should_exit:
+                self.stopped = not manual.result.ok
+                return manual.result, []
+
+        outcomes, deferred = self._run_due(now)
+        if self.stopped:
+            self.engine.abort_deferred()
+        else:
+            self.stopped = self.engine.drain() is not None
+        for index, schedule, due, chain in deferred:
+            failed = any(outcome.status in ("failed", "aborted") for outcome in chain.outcomes)
+            status = "partial_failure" if failed else chain.result.status
+            outcomes[index] = self._finish(schedule, due, status, chain)
+        if manual is not None:
+            self.engine.show_chain(manual)
+            return manual.terminal or manual.result, outcomes
+        return None, outcomes
+
+    def _run_due(self, now):
+        outcomes = []
+        deferred = []
+        for schedule in self.schedules:
+            due = self.next_due.get(schedule.schedule_id)
+            if due is None or now < due:
+                continue
+            try:
+                self._claim(schedule, due, now)
+            except (sqlite3.Error, OSError, ValueError):
+                self.stopped = True
+                outcomes.append(ScheduledOutcome(schedule.schedule_id, "storage_failed"))
+                break
+            if not conditions_match(schedule.conditions, self.engine.session.manager):
+                outcomes.append(self._finish(schedule, due, "condition_skipped"))
+            else:
+                chain = self.engine.start_chain(schedule.action, CommandOrigin.SCHEDULE)
+                self.stopped = chain.result.should_exit
+                if chain.queue:
+                    deferred.append((len(outcomes), schedule, due, chain))
+                    outcomes.append(None)
+                else:
+                    outcomes.append(self._finish(schedule, due, chain.result.status, chain))
+            if self.stopped:
+                break
+        return outcomes, deferred
+
+    def _claim(self, schedule, due, now):
+        # Consume before execution: no retries or backlog bursts.
+        next_due = None if schedule.interval is None else due + schedule.interval * (
+            (now - due) // schedule.interval + 1)
+        if self.store is not None:
+            self.store.claim(schedule.schedule_id, due, next_due)
+        if next_due is None:
+            del self.next_due[schedule.schedule_id]
+        else:
+            self.next_due[schedule.schedule_id] = next_due
+
+    def _finish(self, schedule, due, status, chain=None):
+        if self.store is not None:
+            try:
+                self.store.finish(schedule.schedule_id, due, status)
+            except (sqlite3.Error, OSError, ValueError):
+                self.stopped = True
+                status = "storage_failed"
+        return ScheduledOutcome(schedule.schedule_id, status,
+                                tuple(chain.outcomes) if chain else (),
+                                chain.queue.suppressed if chain else 0)

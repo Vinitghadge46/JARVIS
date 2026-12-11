@@ -3,6 +3,7 @@ import sqlite3
 from src.core.permissions import CommandOrigin, origin_label
 from src.core.event_bus import Event, EventBus
 from src.core.command_dispatcher import CommandDispatcher, CommandResult
+from src.core.command_outcome import CommandOutcome
 from src.core.command_parser import CommandSyntaxError, parse_command
 from src.core.device_manager import DeviceManager
 from src.devices.virtual_tv import VirtualTV
@@ -42,7 +43,7 @@ class PersistentSession:
         self._executing = False
         self._stopped = False
 
-    def execute_text(self, text, *, origin=CommandOrigin.MANUAL):
+    def execute_text(self, text, *, origin=CommandOrigin.MANUAL, resolver=None):
         if self._executing:
             return CommandResult(False, "Nested commands are not supported")
         if self._stopped:
@@ -50,16 +51,23 @@ class PersistentSession:
         self._executing = True
         self.last_event_failures = 0
         try:
-            return self._execute(text, origin)
+            return self._execute(text, origin, resolver)
         finally:
             self._executing = False
 
     def _emit(self, event):
         self.last_event_failures += self.event_bus.publish(event)
 
-    def _execute(self, text, origin):
+    def _execute(self, text, origin, resolver):
         label = origin_label(origin)
         before = {d.device_id: d.status() for d in self.manager.list_devices()}
+        mutation = None
+
+        def check(candidate):
+            nonlocal mutation
+            mutation = candidate
+            return resolver.check(candidate)
+
         try:
             command = parse_command(text)
         except CommandSyntaxError as error:
@@ -67,14 +75,18 @@ class PersistentSession:
             action = "invalid"
         else:
             action = command.action
-            result = self.dispatcher.execute(command, origin=origin)
+            result = self.dispatcher.execute(command, origin=origin,
+                                             virtual_guard=check if resolver is not None else None)
         try:
             self.store.record(self.manager.list_devices(), action, result.ok)
         except (sqlite3.Error, OSError):
             self._stopped = True
             self._emit(Event("storage.failed", action, False, origin=label))
             return CommandResult(False, "Database write failed; state may be unsaved. "
-                                 "Session stopped to prevent further changes.", True)
+                                 "Session stopped to prevent further changes.", True,
+                                 CommandOutcome.UNKNOWN)
+        if mutation is not None and result.ok and result.conflict is None:
+            resolver.committed(mutation)
         if result.ok:
             for device in self.manager.list_devices():
                 old = before[device.device_id]
