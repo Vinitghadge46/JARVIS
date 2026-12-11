@@ -6,4 +6,5 @@ class CommandOutcome(str, Enum):
     VERIFIED = "verified"
     ACKNOWLEDGED = "acknowledged"
     REJECTED = "rejected"
+    FAILED = "failed"
     UNKNOWN = "unknown"

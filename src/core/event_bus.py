@@ -13,6 +13,8 @@ class Event:
     changes: tuple[tuple[str, bool | int, bool | int], ...] = ()
     timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     origin: str = "unknown"
+    operation_id: str | None = None
+    correlation_id: str | None = None
 
 
 class EventBus:

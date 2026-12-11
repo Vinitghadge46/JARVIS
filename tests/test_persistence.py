@@ -67,7 +67,7 @@ class PersistenceTests(unittest.TestCase):
         self.session.execute_text("list")
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("UPDATE devices SET snapshot = ?", (json.dumps({"bad": True}),))
-        with self.assertRaises(KeyError):
+        with self.assertRaisesRegex(ValueError, "identity mismatch"):
             PersistentSession(self.store)
 
     def test_cli_exit_and_restart(self):

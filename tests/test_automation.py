@@ -56,8 +56,9 @@ class AutomationTests(unittest.TestCase):
         ]
         engine = self.engine(rules)
         engine.execute_text("turn on tv")
-        self.assertEqual([o.rule_id for o in engine.outcomes], ["a", "b", "c"])
-        self.assertEqual(engine.queue.suppressed, 1)
+        self.assertEqual([(o.rule_id, o.status) for o in engine.outcomes],
+                         [("a", "applied"), ("b", "conflict_suppressed")])
+        self.assertTrue(self.session.manager.get("demo-tv").status()["powered"])
 
     def test_execution_limit(self):
         rules = [

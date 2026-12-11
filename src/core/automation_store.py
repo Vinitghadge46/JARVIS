@@ -3,8 +3,9 @@ import json
 from contextlib import closing
 from dataclasses import asdict
 from datetime import datetime, timedelta
+from src.core.audit import AuditEvent, new_correlation_id, valid_id
 from src.core.automation_rule import Rule, Trigger, Condition
-from src.core.scheduler import Schedule, utc
+from src.core.scheduler import Schedule, ScheduleStateError, occurrence_subject, utc
 
 
 def stamp(value):
@@ -91,25 +92,65 @@ class AutomationStore:
             result.append((schedule, next_due))
         return result
 
-    def claim(self, schedule_id, due, next_due):
+    def claim(self, schedule_id, due, next_due, audit_event=None):
         """Advance cursor and reserve occurrence atomically before execution."""
         with closing(self.store.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             changed = db.execute("UPDATE schedules SET next_due=? WHERE schedule_id=? AND next_due=?",
                                  (stamp(next_due), schedule_id, stamp(due))).rowcount
             if not changed:
-                raise ValueError("Schedule cursor changed; restart required")
-            db.execute("INSERT INTO schedule_occurrences VALUES (?, ?, 'claimed')",
-                       (schedule_id, stamp(due)))
+                raise ScheduleStateError("Schedule cursor changed; restart required")
+            event = audit_event or AuditEvent("schedule.claim", "claimed", new_correlation_id(), "schedule",
+                                              subject=occurrence_subject(schedule_id, due))
+            db.execute("INSERT INTO schedule_occurrences VALUES (?, ?, 'claimed', ?)",
+                       (schedule_id, stamp(due), event.correlation_id))
+            self.store.audit.write(db, (event,))
 
-    def finish(self, schedule_id, due, status):
-        if status not in ("applied", "failed", "partial_failure", "condition_skipped"):
+    def finish(self, schedule_id, due, status, audit_event=None):
+        if status not in ("applied", "failed", "execution_failed", "uncertain", "partial_failure", "condition_skipped",
+                          "conflict_suppressed", "override_suppressed", "coalesced"):
             raise ValueError("Invalid occurrence status")
         with closing(self.store.connect()) as db, db:
+            row = db.execute("SELECT correlation_id FROM schedule_occurrences WHERE schedule_id=? AND due=?",
+                             (schedule_id, stamp(due))).fetchone()
+            if row is None or not valid_id(row[0]):
+                raise ScheduleStateError("Occurrence correlation not found")
+            event = audit_event or AuditEvent("schedule.result", status, row[0], "schedule",
+                                              subject=occurrence_subject(schedule_id, due))
+            if event.correlation_id != row[0]:
+                raise ScheduleStateError("Occurrence correlation changed")
             changed = db.execute("UPDATE schedule_occurrences SET status=? WHERE schedule_id=? AND due=? AND status='claimed'",
                                  (status, schedule_id, stamp(due))).rowcount
             if not changed:
-                raise ValueError("Occurrence not claimed")
+                raise ScheduleStateError("Occurrence not claimed")
+            self.store.audit.write(db, (event,))
+
+    def incomplete_claims(self, schedules):
+        """Inspect claimed occurrences without altering their cursors or replaying them."""
+        definitions = {schedule.schedule_id: (schedule, next_due) for schedule, next_due in schedules}
+        with closing(self.store.connect()) as db:
+            rows = db.execute("SELECT schedule_id, due, correlation_id FROM schedule_occurrences "
+                              "WHERE status='claimed' ORDER BY rowid").fetchall()
+        result = []
+        events = []
+        for schedule_id, raw_due, correlation_id in rows:
+            if schedule_id not in definitions:
+                raise ValueError("Incomplete occurrence has no schedule definition")
+            schedule, next_due = definitions[schedule_id]
+            due = instant(raw_due)
+            if due is None or stamp(due) != raw_due or due < schedule.first or not valid_id(correlation_id):
+                raise ValueError("Invalid incomplete schedule occurrence")
+            if schedule.interval is None:
+                if due != schedule.first or next_due is not None:
+                    raise ValueError("Unconsumed incomplete one-shot occurrence")
+            elif next_due is None or due >= next_due or (due - schedule.first) % schedule.interval:
+                raise ValueError("Unconsumed incomplete recurring occurrence")
+            result.append((schedule_id, due))
+            events.append(AuditEvent("schedule.interrupted", "interrupted", correlation_id, "schedule",
+                                     subject=occurrence_subject(schedule_id, due)))
+        if events:
+            self.store.record_audit(events)
+        return tuple(result)
 
     def history(self):
         with closing(self.store.connect()) as db:

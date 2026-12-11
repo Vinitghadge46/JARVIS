@@ -74,7 +74,7 @@ class SchedulerTests(unittest.TestCase):
                        "BEGIN SELECT RAISE(ABORT, 'test'); END")
         s = self.scheduler(Schedule("a", self.now, "turn on tv"),
                            Schedule("b", self.now, "turn on light"))
-        self.assertEqual([o.status for o in s.tick()], ["failed"])
+        self.assertEqual([o.status for o in s.tick()], ["uncertain"])
         self.assertTrue(s.stopped)
         self.assertEqual(s.tick(), [])
 

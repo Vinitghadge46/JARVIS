@@ -9,6 +9,9 @@ from src.core.persistent_session import PersistentSession
 
 def run_cli(session, read=input, write=print, automation=None):
     write("JARVIS persistent session ready. Type help for commands.")
+    if session.blocked_devices:
+        write("JARVIS: Pending virtual operations block " + ", ".join(session.blocked_devices)
+              + ". Use recover virtual <device> after checking status.")
     while True:
         try:
             text = read("You: ")

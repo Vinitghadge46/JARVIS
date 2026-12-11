@@ -151,3 +151,32 @@ Accepted scope: supervised manual local control only. Standby partial-state reco
 ## Phase 3E.2R — Safety reconciliation
 
 Post-merge main f669c6d owner verified 261 tests in 3.837 s, exit 0 and clean synchronized tree. Owner approved fresh branch from that revision; frozen PR 9 preserved. Ported immutable DeviceLimits and DeviceSafetyPolicy and 20 original tests. Dispatcher retains physical path, confirmation and recovery unchanged; configured limits must target registered virtual devices, capability checks precede numerical checks, power-on checks existing absolute settings. Configured virtual relative-volume requests fail closed; unconfigured relative capability remains compatible. PersistentSession forwards optional policy and remains virtual-only. Four cross-layer mock tests cover physical policy rejection, confirmation, automatic denial and unknown outcome with independent virtual limits. Expected 285 tests, local execution pending. No dependencies, schema changes or live hardware required. Limits are injected programmatically, not persisted or CLI-configured; unmute exposure and continuous enforcement remain outside this checkpoint. Next: component and full regression tests, review and owner approval.
+
+## Phase 3E.3 — Virtual command conflicts
+
+Both scheduler consoles collect at most one manual command before sampling the clock. Each poll handles that command first, then due schedules in definition order, then event rules in FIFO admission order. The first committed write to a device property wins for that poll. An opposing request reports `conflict_suppressed`, and an identical absolute request reports `coalesced`. Schedule occurrences with either outcome are consumed. Manual `exit` ends the poll before any due occurrence is claimed.
+
+Scheduled conditions see earlier committed commands from the same poll. Rule conditions are evaluated when their rule runs, after all due schedule roots. Permission and safety checks still apply to every request, including checks on current volume or brightness when powering on. Use `./.venv/Scripts/python.exe -m unittest discover -s tests -q` from the repository root to verify the virtual and mocked hardware paths. [Polling, storage, and rule admission details](docs/architecture.md#phase-3e3--virtual-command-conflicts)
+
+## Phase 3E.4 — Manual override
+
+In the persistent virtual console or scheduler console, enter `override 120 set light brightness 30` to protect that brightness for two minutes. Use 1 to 3,600 whole seconds, written as ASCII digits without a sign or leading zeros. Absolute power, mute, volume, and brightness writes can activate an override where the device supports the action. Use `cancel override light brightness` to end it early. Other cancellation properties are `powered`, `muted`, and `volume`.
+
+A later ordinary manual write can change the protected property without moving the deadline. An explicit replacement write starts a new duration for that property. Automatic writes that would change the protected value are suppressed. Cancellation and expiration keep the current device value, and suppressed work stays consumed. Restart restores remaining time from the local wall clock, so set the Windows clock correctly before starting a saved scheduler. [Timing, storage, and safety details](docs/architecture.md#phase-3e4--manual-override)
+
+## Phase 3E.5 — Virtual failure recovery
+
+If a persistent session shuts down after a storage error, fix the storage problem and reopen the same local database. Startup reports blocked virtual devices and, in saved scheduler mode, incomplete schedule occurrences. For a blocked virtual device, run `status light` or `status tv` to inspect the restored snapshot, then run `recover virtual light` or `recover virtual tv` when you are ready to release it. Recovery verifies the committed database state and releases the device without replaying the interrupted command. A scheduled occurrence that was already claimed stays consumed.
+
+A confirmed scheduler-only storage fault can pause schedules and rules while leaving manual commands available. A shared storage problem stops persistent mutations. Keep a closed-database backup before repairing or restoring a corrupt database. The supervised physical recovery flow continues to use its own marker and confirmation. [Recovery boundaries and performance](docs/architecture.md#phase-3e5--virtual-failure-recovery)
+
+## Phase 3E.6 — Local audit
+
+Inspect the newest audit records from an existing virtual database with the project interpreter.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.audit_cli --db data/jarvis.sqlite3 --limit 20
+.\.venv\Scripts\python.exe -m src.audit_cli --db data/jarvis.sqlite3 --device demo-light --origin schedule --outcome override_suppressed
+```
+
+Use `--hours` to restrict recent records or copy a `correlation_id` from the output into `--correlation-id` to follow a turn. For custom devices, use the opaque `device_id` shown by an unfiltered query. The inspector opens the file read-only and emits at most 200 JSON lines per call. Ordinary records are retained for up to 30 days and 10,000 rows, with pruning on database open and audit writes. Pending recovery intents and claimed occurrences follow their own recovery rules. Someone with database write access can change the audit records. [Audit design and limitations](docs/architecture.md#phase-3e6--local-audit)

@@ -232,3 +232,129 @@ Accepted scope: supervised manual local control only. Standby partial-state reco
 ## Phase 3E.2R — Safety reconciliation
 
 Post-merge main f669c6d owner verified 261 tests in 3.837 s, exit 0 and clean synchronized tree. Owner approved fresh branch from that revision; frozen PR 9 preserved. Ported immutable DeviceLimits and DeviceSafetyPolicy and 20 original tests. Dispatcher retains physical path, confirmation and recovery unchanged; configured limits must target registered virtual devices, capability checks precede numerical checks, power-on checks existing absolute settings. Configured virtual relative-volume requests fail closed; unconfigured relative capability remains compatible. PersistentSession forwards optional policy and remains virtual-only. Four cross-layer mock tests cover physical policy rejection, confirmation, automatic denial and unknown outcome with independent virtual limits. Expected 285 tests, local execution pending. No dependencies, schema changes or live hardware required. Limits are injected programmatically, not persisted or CLI-configured; unmute exposure and continuous enforcement remain outside this checkpoint. Next: component and full regression tests, review and owner approval.
+
+## Phase 3E.3 — Virtual command conflicts
+
+The owner approved the polling-turn design and deferred rule execution. A polling turn gives manual input priority, then due schedules, then event rules. Keeping a record of the first committed write per canonical device property prevents a rule from undoing a higher-priority write during the turn. SQLite command commits and durable schedule claims are separate transactions. Deferring rules can leave a claim without a final disposition if the process is interrupted after the schedule root commits. The consumed occurrence is not replayed. [Execution details](architecture.md#phase-3e3--virtual-command-conflicts)
+
+| File | Role |
+| --- | --- |
+| `src/core/conflict_resolver.py` | `VirtualMutation` maps a validated action to a device-property key. `ConflictResolver.check` returns a disposition and `committed` reserves the first accepted write after commit. |
+| `src/core/command_dispatcher.py` | The optional virtual guard receives a validated mutation after safety checks, including the power-on check against existing settings. `CommandResult.status` exposes conflict and coalescing outcomes to callers. |
+| `src/core/persistent_session.py` | Passes validated mutations to the resolver and registers successful writes after `StateStore.record` commits. A storage exception returns an unknown command outcome and stops the session. |
+| `src/core/automation_engine.py` | `turn`, `start_chain`, and `drain` share one resolver and a FIFO across roots. Each `CommandChain` owns its existing bounded `ActionQueue` and outcome list. |
+| `src/core/scheduler.py` | `run_turn` takes optional manual input, samples the clock, consumes due occurrences, and returns manual and scheduled results. `_claim` and `_finish` preserve durable occurrence handling. |
+| `src/core/automation_store.py` | `finish` accepts the two new schedule outcomes in the existing SQLite table. |
+| `src/scheduler_cli.py` | Both input loops pass one ready command to `_report_turn`, which runs the shared scheduler entry point and renders schedule and rule outcomes. |
+| `tests/test_conflict_resolution.py` | Uses temporary SQLite files, an injected UTC clock and simulated failures to verify ordering, property arbitration, storage ambiguity and durable schedule consumption. |
+| `tests/test_automation.py`, `tests/test_scheduler_console.py` | Exercise loop suppression and compare ready and late manual input through the Windows editor and portable queue. |
+| `README.md`, `docs/architecture.md`, `docs/development_log.md` | Document use, the approved ordering change, the engineering decisions and verification. These files have no runtime interfaces. |
+
+`git pull --ff-only`, revision and status checks verified clean `main` at `3e9f0469c8e99bbe2c81b5dc9782c49273ff657b`. The bare `python` alias did not start Python. `py -3.12 -m unittest discover -s tests -q` verified 285 baseline tests. `git switch -c` created `feature/phase-3-completion`. The project interpreter `./.venv/Scripts/python.exe --version` reported Python 3.12.10. Using that interpreter, focused `unittest` discovery passed 14 conflict tests, 18 scheduler and console tests, and 22 automation and persistence tests. Full discovery passed 300 tests. The physical CLI's argument rejection output is expected from a test. `git diff` and `git diff --check` cover the code, tests and documentation review before the local checkpoint.
+
+The phase uses the standard library and local temporary databases for testing. The physical dispatcher, hardware recovery marker and process lock remain outside arbitration. Testing of the Windows editor used a mocked keyboard. Full deployment acceptance is still pending. The next milestone is owner review of the proposed time-limited manual override.
+
+## Phase 3E.4 — Manual override
+
+The owner approved a persisted property override. Using the committed device snapshot as the protected value keeps ordinary manual control available without copying the value into a second table. The SQLite row records the deadline, and its activation is part of the transaction that saves the manual device write. Monotonic deadlines isolate the running process from wall-clock changes. Restart uses local UTC with the original duration as a cap. [Timing and storage decisions](architecture.md#phase-3e4--manual-override)
+
+| File | Role |
+| --- | --- |
+| `src/core/manual_override.py` | `ManualOverride` validates stored scope fields and time bounds. `ManualOverrides` restores active timers, compares automatic writes with the current property state, and prepares activation, expiration, and cancellation events for SQLite. |
+| `src/core/command_parser.py` | `parse_persistent_command` validates explicitly timed manual activation and cancellation requests. It returns a parsed write, an override request, or a syntax error. |
+| `src/core/command_dispatcher.py`, `src/core/conflict_resolver.py` | The virtual guard receives the canonical scope and current value after dispatcher checks. The shared disposition enum carries `override_suppressed` through the result API. |
+| `src/core/persistent_session.py` | Applies manual-origin checks, stages activation around dispatch, and updates the timer only after `StateStore.record` succeeds. Handles expiration and cancellation and stops on an uncertain write. |
+| `src/core/state_store.py`, `src/core/automation_store.py` | Migrate to schema 3, store bounded lifecycle history, commit changes atomically, and finalize suppressed occurrences without replay. |
+| `src/core/scheduler.py`, `src/scheduler_cli.py` | Check for expiration on polls with no manual input and report any failure before admitting new scheduled work. |
+| `tests/test_manual_override.py`, `tests/test_automation_store.py` | Test input, timing, restart, migration, permissions, safety, arbitration, and injected failures with temporary databases. |
+| `README.md`, `docs/architecture.md`, `docs/development_log.md` | Describe the owner commands, timing model, and verification. These files have no runtime interfaces. |
+
+`git status` and `git rev-parse` verified the clean Phase 3E.3 checkpoint. `git ls-remote` showed that the live frozen branch and PR #9 head both match the local remote-tracking ref at `b2c582d3f27382e39cfd2300da0e78cdf003f0d6`. The older local branch at `87171efa5badeb6f3124fc06d2fdf2057911cd96` is seven commits behind. The query updated no refs. Focused `unittest` discovery with the Python 3.12.10 virtual environment passed 18 override, 14 conflict, and 12 persistence tests. Full discovery passed 318 tests. A simulated rollback left both state and activation unchanged. A simulated lost commit response stopped the session and a restart found both parts of the atomic write. `git diff` and `git diff --check` cover the code, tests, and documentation review before the local checkpoint.
+
+The suite used temporary databases and mocked hardware. The offline clock model depends on accurate wall time at restart. Full deployment acceptance remains pending. The next milestone is owner review of failure detection and recovery.
+
+## Phase 3E.5 — Virtual failure recovery
+
+The owner approved a durable virtual intent and scoped recovery. A UUID identifies the same operation from pre-setter intent through its transaction, event notifications, and possible recovery. The SQLite receipt distinguishes a confirmed command from an interrupted one even when the process loses its response before publishing events. Pending intents and incomplete schedule claims are inspected at startup. Recovery accepts the last committed snapshot and avoids compensating mutations. [Execution and recovery boundaries](architecture.md#phase-3e5--virtual-failure-recovery)
+
+| File | Role |
+| --- | --- |
+| `src/core/operation_intent.py` | `OperationIntent` assigns and validates UUIDs, UTC timestamps, origin, action, and device scope without raw input or secrets. |
+| `src/core/state_store.py` | Migrates schema 4, checks required tables and database integrity, writes operation intents, and commits the resulting status with the snapshot and any override transaction. `recover_operations` records explicit reconciliation. |
+| `src/core/persistent_session.py`, `src/core/device_manager.py` | Verify effects and storage, isolate an interrupted virtual device, restore its committed state, and gate scoped recovery. `restore_virtual` replaces only an existing virtual instance. |
+| `src/core/manual_override.py` | `verify_storage` compares active in-memory override windows with their committed records before scoped recovery or manual fallback. |
+| `src/core/command_dispatcher.py`, `src/core/command_outcome.py`, `src/core/command_parser.py` | Add disposition and operation identifiers, distinguish an executed failure from a rejection, and recognize `recover virtual` in the persistent parser. The ordinary hardware grammar stays separate. |
+| `src/core/event_bus.py`, `src/core/automation_engine.py` | Carry optional operation IDs on events and rule outcomes. The engine supports manual-only operation after a verified scheduler fault. |
+| `src/core/scheduler.py`, `src/core/automation_store.py` | Inspect incomplete claims, preserve their cursors, and distinguish a verified scheduler-only failure from a shared storage failure. |
+| `src/persistent_cli.py`, `src/scheduler_cli.py` | Report recovery scopes and interrupted occurrences at startup and present manual fallback. |
+| `tests/test_virtual_recovery.py` | Tests verification, intent and completion failures, ambiguous outcomes, scoped isolation, explicit recovery, malformed records, supported migrations, and abrupt subprocess exits. |
+| `tests/test_automation_store.py`, `tests/test_conflict_resolution.py`, `tests/test_manual_override.py`, `tests/test_persistence.py`, `tests/test_scheduler.py` | Adapt existing assertions and legacy fixtures to schema 4 and the new recovery outcomes while preserving behavior checks. |
+| `README.md`, `docs/architecture.md`, `docs/development_log.md` | Describe operation, the recovery procedure, changed behavior, and verification. These files have no runtime interfaces. |
+
+`git status` and `git log` established the clean `b988d6d` starting point. The first full `unittest` run identified legacy test fixtures that still contained the schema 4 table, a fault double that did not accept the operation ID, and assertions tied to old failure outcomes. After updating those expectations, malformed snapshot validation was also asserted at the new database boundary. Focused discovery passed 18 recovery, 18 override, 18 scheduler and console, 14 conflict, 12 automation store, and 8 persistence tests. Full discovery passed all 336 tests in 19.303 seconds on the project Python 3.12.10 interpreter. The physical argument rejection printed by the suite is expected.
+
+A Python `perf_counter_ns` check ran 100 sequential virtual writes on a temporary database. Median intent and completion writes were 14.63 ms and 14.72 ms. Median end-to-end time was 30.52 ms and p95 was 38.52 ms. No durability settings changed. Subprocess tests terminated after intent commit and after completion commit and verified that neither consumed schedule occurrence was replayed. Those tests cover process interruption. Power-loss and full deployment acceptance remain pending. `git diff` and `git diff --check` cover the local review. The next milestone is owner review of durable audit architecture.
+
+## Phase 3E.6 — Local audit
+
+The owner approved bounded audit in the virtual SQLite database. Adding evidence to the state transaction avoids a second write that could fail independently. Considered a separate log file for direct inspection, but it could not provide the same atomicity. Lifecycle logging now uses the structured audit table so the older override history does not outlive its retention policy. The in-process commit ID follows a virtual operation, and the polling turn correlation connects distinct roots and their rules without storing command text. [Audit architecture](architecture.md#phase-3e6--local-audit)
+
+| File | Role |
+| --- | --- |
+| `src/core/audit.py`, `src/audit_cli.py` | Define allowed records, pseudonyms, transactional retention, and the bounded read-only JSON Lines inspector. |
+| `src/core/state_store.py`, `src/core/operation_intent.py` | Migrate schema 5, import legacy lifecycle evidence, persist correlation, and commit audit evidence with virtual state and operation receipts. |
+| `src/core/persistent_session.py`, `src/core/command_dispatcher.py`, `src/core/event_bus.py`, `src/core/manual_override.py` | Produce structured policy and safety decisions, correlate events and recovery, and record override lifecycle changes within their transaction. |
+| `src/core/automation_engine.py`, `src/core/scheduler.py`, `src/core/automation_store.py` | Share turn correlation and write rule and occurrence outcomes, including durable claim and restart inspection evidence. |
+| `tests/test_audit.py`, `tests/test_automation_store.py`, `tests/test_manual_override.py`, `tests/test_virtual_recovery.py` | Test structured evidence, safe write failures, stable privacy aliases, retention, restart, and supported migrations with temporary files. |
+| `README.md`, `docs/architecture.md`, `docs/development_log.md` | Document operation, retention, architecture, verification, and the acceptance review. These files have no runtime interfaces. |
+
+`git status`, `git log`, and the interpreter version check verified the Phase 3E.5 starting point and Python 3.12.10. The first integration run caught seven test fixture errors from simulating old schemas with new tables or columns left in place. The legacy fixtures now recreate the appropriate schema. The focused tests and complete suite, the original virtual demo, a socket-blocked smoke test, `git diff --check`, and read-only frozen-ref comparisons were run for acceptance. No hardware or production database was touched.
+
+The final benchmark used Python `perf_counter_ns` around the actual intent, completion, and end-to-end calls for 100 sequential brightness writes after one warm-up on a temporary database. Median intent and completion writes were 16.25 ms and 16.55 ms. Median end-to-end time was 34.44 ms and p95 was 40.37 ms. The whole SQLite file grew by 81,920 bytes, from 73,728 to 155,648 bytes, while audit rows increased from 2 to 202. Against Phase 3E.5 the median intent cost increased by 1.62 ms and median command time by 3.92 ms. This single-machine sample includes filesystem variability and the footprint of all tables and indexes. [Measurement context](architecture.md#phase-3e6--local-audit)
+
+## Phase 3 software acceptance review
+
+Reviewed the integration feature branch against `3e9f0469c8e99bbe2c81b5dc9782c49273ff657b`. The separate local checkpoints were `9195ec545c113d0c37e1516cf1a76fde4ae81f69` for conflict resolution, `b988d6d370eccf0018a57660ddea96c85b0e154a` for overrides, `df376a0a48b1c9ab57c0308154f2ad730fd25645` for recovery, and the Phase 3E.6 commit containing this review. The current frozen remote branch and PR #9 head both resolve to `b2c582d3f27382e39cfd2300da0e78cdf003f0d6`. The local frozen branch is still at `87171efa5badeb6f3124fc06d2fdf2057911cd96`. The branch was neither merged nor removed.
+
+| Verification | Tests | Python-reported time | Exit |
+| --- | ---: | ---: | ---: |
+| Baseline regression at `3e9f046` | 285 | 8.738 s | 0 |
+| Audit | 15 | 1.995 s | 0 |
+| Virtual recovery | 18 | 3.888 s | 0 |
+| Automation store | 12 | 1.228 s | 0 |
+| Scheduler and consoles | 18 | 2.331 s | 0 |
+| Manual override | 18 | 2.635 s | 0 |
+| Final full regression | 351 | 24.950 s | 0 |
+
+| Requirement | Evidence |
+| --- | --- |
+| Independent manual control | Persistent commands work without enabling automation. A verified scheduler-only failure pauses rules and schedules while retaining manual input. Shared storage uncertainty stops persistent writes. |
+| Deterministic conflict resolution | Tests cover aliases, independent properties, priority, FIFO ties, coalescing, queue bounds, and equivalent Windows editor and portable input cutoffs. |
+| Persistent timed overrides | Restart, both wall-clock jump directions, exact monotonic expiration, replacement, manual interaction, cancellation, and durable suppression passed. |
+| Permissions and activation safety | Denials and safety checks run before virtual arbitration and intent creation. Tests cover existing volume or brightness during activation. |
+| Durable schedule admission | Claims and cursor changes are atomic. Coalesced, suppressed, and interrupted claims remain consumed. Evidence supports at-most-once admission. |
+| Interrupted operations | Subprocess exits before and after completion commit preserved the appropriate snapshot and recovery scope. Earlier committed rules retained their effects. |
+| Audit and migration | Tests cover privacy, correlation, failure rollback, both retention limits, recovery evidence preservation, read-only inspection, and migration from schemas 0–4 to 5. |
+| Physical restrictions | The virtual registry excludes physical devices. Existing mocked confirmation, recovery marker, and process-lock tests passed. No live device mutations were performed. |
+| Original demo and offline independence | `python -m src.main` exited 0 with the expected virtual TV failure and continued light control. A separate Phase 3 smoke test exited 0 with socket APIs blocked and OpenAI credential variables removed in that process. It exercised manual control, a persisted override, a scheduled suppression, reopening the database, and audit inspection. |
+| Git and documentation | Reviewed the combined requirements, design, implementation, tests, safety boundaries, docs, and diff. `git diff --check` passed. The local integration branch is ready for owner review. |
+
+Combined changed files include documentation (`README.md`, `docs/architecture.md`, `docs/development_log.md`), entry points (`src/audit_cli.py`, `src/persistent_cli.py`, `src/scheduler_cli.py`), and core modules (`audit.py`, `automation_engine.py`, `automation_store.py`, `command_dispatcher.py`, `command_outcome.py`, `command_parser.py`, `conflict_resolver.py`, `device_manager.py`, `event_bus.py`, `manual_override.py`, `operation_intent.py`, `persistent_session.py`, `scheduler.py`, `state_store.py` in `src/core`). The nine changed test files are `test_audit.py`, `test_automation.py`, `test_automation_store.py`, `test_conflict_resolution.py`, `test_manual_override.py`, `test_persistence.py`, `test_scheduler.py`, `test_scheduler_console.py`, and `test_virtual_recovery.py` in `tests`.
+
+Phase 3 verifies the software automation and safety scope. Windows keystrokes and hardware were mocked. Actual power loss, a physical WAN disconnect, Windows boot or automatic startup, running with development tools closed, LLM failure, and the owner-led rebuild on another computer remain unverified. The phase contains no deployed local LLM to exercise. Full project release still depends on the six deployment acceptance tests. The runtime retains its single-owner database contract, an inaccurate wall clock can affect restart expiry and audit age pruning, and ordinary receipts and audit records are not forensic evidence. [Deployment acceptance tests](architecture.md#acceptance-tests)
+
+### Draft pull request description
+
+**Title** — Complete Phase 3 virtual automation, safety, recovery, and audit
+
+This change adds deterministic arbitration for concurrent-in-turn virtual requests, persistent property overrides, durable intents and explicit recovery, and local structured audit with bounded retention. It keeps routine manual control independent of the scheduler and preserves the supervised hardware path. Existing local SQLite versions 0–4 migrate transactionally to schema 5.
+
+Verification used Python 3.12.10, temporary databases, simulated failures, subprocess interruptions, and mocked hardware. All 351 regression tests passed. The original virtual demo and a socket-blocked persistence and scheduling smoke test exited 0. Reviewers should focus on priority and condition timing, transaction ordering and recovery scopes, schema migration, and the limits of audit evidence. Deployment and physical acceptance are still separate. No push or merge is requested by this draft.
+
+### Proposed Phase 4 and 5 offline conversation prototype
+
+The first owner-facing milestone is one spoken question and one spoken answer while the laptop runs JARVIS locally. Keep this prototype independent of device mutation, account identification, persistent conversation memory, and always-on microphone capture.
+
+1. **Phase 4, local text conversation.** Define a small interface around a replaceable local inference process. Evaluate a quantized 1–3B model on the 16 GB laptop, verify its license and offline startup, and measure text quality, peak memory, and latency with a fixed prompt set. Start with short, session-only context and keep the device CLI available if inference stops.
+2. **Phase 5, push-to-talk voice.** Connect local audio capture, speech recognition, the Phase 4 text interface, and local speech synthesis. Select the input and output devices explicitly and let the owner stop or mute playback. Keep recordings and transcripts ephemeral by default. Verify with the owner-selected language and a small set of spoken prompts.
+3. **Prototype review.** Run from a standalone launcher with networking unavailable after provisioning the models. Complete a spoken exchange, capture first-response latency and peak RAM, verify that cancellation works, and stop inference to confirm ordinary manual control remains available. Choose runtimes and model assets only after reviewing the Windows setup, licenses, quality, and memory trade-offs with the owner.

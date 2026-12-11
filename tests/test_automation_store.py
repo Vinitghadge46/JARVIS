@@ -33,12 +33,16 @@ class AutomationStoreTests(unittest.TestCase):
         with closing(self.state.connect()) as db, db:
             for table in ("automation_rules", "schedules", "schedule_occurrences"):
                 db.execute("DROP TABLE " + table)
+            db.execute("DROP TABLE manual_overrides")
+            db.execute("DROP TABLE operation_intents")
+            db.execute("DROP TABLE audit_events")
+            db.execute("DROP TABLE audit_identity")
             db.execute("PRAGMA user_version=1")
         migrated = StateStore(self.path)
         self.assertEqual(PersistentSession(migrated).manager.get("demo-tv").status()["volume"], 7)
         self.assertEqual(len(migrated.history()), 1)
         with closing(migrated.connect()) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 5)
 
     def test_rule_roundtrip_disabled(self):
         rule = movie_mode_rule()
