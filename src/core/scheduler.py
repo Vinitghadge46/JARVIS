@@ -1,9 +1,11 @@
 """Single-owner polling scheduler; UTC instants, no background device writes."""
 import sqlite3
+from src.core.audit import AuditEvent
 from src.core.permissions import CommandOrigin
 from dataclasses import dataclass
 from datetime import datetime, timezone, timedelta
 from src.core.command_parser import parse_command
+from src.core.command_dispatcher import canonical_device_id
 from src.core.automation_rule import Condition
 from src.core.automation_engine import AutomationOutcome
 from src.core.condition_evaluator import conditions_match
@@ -13,6 +15,11 @@ def utc(value):
     if not isinstance(value, datetime) or value.utcoffset() is None:
         raise ValueError("Timezone-aware datetime required")
     return value.astimezone(timezone.utc)
+
+
+def occurrence_subject(schedule_id, due):
+    """Build an internal key for an occurrence before audit pseudonymization."""
+    return utc(due).isoformat() + ":" + schedule_id
 
 
 class ScheduleStateError(ValueError):
@@ -48,6 +55,7 @@ class ScheduledOutcome:
     automation_outcomes: tuple[AutomationOutcome, ...] = ()
     suppressed_rules: int = 0
     operation_id: str | None = None
+    correlation_id: str | None = None
 
 
 class Scheduler:
@@ -96,7 +104,8 @@ class Scheduler:
     def _run_turn(self, now, manual_command):
         manual = None
         if manual_command is None:
-            failure = self.engine.session.expire_overrides(origin=CommandOrigin.SCHEDULE)
+            failure = self.engine.session.expire_overrides(origin=CommandOrigin.SCHEDULE,
+                                                           correlation_id=self.engine.correlation_id)
             if failure is not None:
                 self.stopped = True
                 return failure, []
@@ -108,11 +117,12 @@ class Scheduler:
 
         outcomes, deferred = self._run_due(now)
         if self.stopped:
-            self.engine.abort_deferred()
+            if self.engine.abort_deferred(audit=self.manual_fallback) is not None:
+                self.manual_fallback = False
         else:
             self.stopped = self.engine.drain() is not None
         for index, schedule, due, chain in deferred:
-            failed = any(outcome.status in ("failed", "execution_failed", "uncertain", "aborted")
+            failed = any(outcome.status in ("failed", "execution_failed", "uncertain", "aborted", "storage_failed")
                          for outcome in chain.outcomes)
             status = "partial_failure" if failed else chain.result.status
             outcomes[index] = self._finish(schedule, due, status, chain)
@@ -131,13 +141,15 @@ class Scheduler:
             try:
                 self._claim(schedule, due, now)
             except (sqlite3.Error, OSError, ValueError) as error:
-                self._stop_on_store_error(error)
-                outcomes.append(ScheduledOutcome(schedule.schedule_id, "storage_failed"))
+                self._stop_on_store_error(error, schedule, due)
+                outcomes.append(ScheduledOutcome(schedule.schedule_id, "storage_failed",
+                                                 correlation_id=self.engine.correlation_id))
                 break
             if not conditions_match(schedule.conditions, self.engine.session.manager):
                 outcomes.append(self._finish(schedule, due, "condition_skipped"))
             else:
-                chain = self.engine.start_chain(schedule.action, CommandOrigin.SCHEDULE)
+                chain = self.engine.start_chain(schedule.action, CommandOrigin.SCHEDULE,
+                                                occurrence_subject(schedule.schedule_id, due))
                 self.stopped = chain.result.should_exit
                 if chain.queue:
                     deferred.append((len(outcomes), schedule, due, chain))
@@ -152,31 +164,47 @@ class Scheduler:
         # Consume before execution: no retries or backlog bursts.
         next_due = None if schedule.interval is None else due + schedule.interval * (
             (now - due) // schedule.interval + 1)
+        event = self._audit_event(schedule, due, "schedule.claim", "claimed")
         if self.store is not None:
-            self.store.claim(schedule.schedule_id, due, next_due)
+            self.store.claim(schedule.schedule_id, due, next_due, event)
+        else:
+            self.engine.session.store.record_audit((event,))
         if next_due is None:
             del self.next_due[schedule.schedule_id]
         else:
             self.next_due[schedule.schedule_id] = next_due
 
     def _finish(self, schedule, due, status, chain=None):
-        if self.store is not None and not (self.manual_fallback or self.engine.session.storage_uncertain):
+        operation_id = chain.result.operation_id if chain else None
+        if not (self.manual_fallback or self.engine.session.storage_uncertain):
             try:
-                self.store.finish(schedule.schedule_id, due, status)
+                event = self._audit_event(schedule, due, "schedule.result", status, operation_id)
+                if self.store is not None:
+                    self.store.finish(schedule.schedule_id, due, status, event)
+                else:
+                    self.engine.session.store.record_audit((event,))
             except (sqlite3.Error, OSError, ValueError) as error:
-                self._stop_on_store_error(error)
+                self._stop_on_store_error(error, schedule, due)
                 status = "storage_failed"
         return ScheduledOutcome(schedule.schedule_id, status,
                                 tuple(chain.outcomes) if chain else (),
                                 chain.queue.suppressed if chain else 0,
-                                chain.result.operation_id if chain else None)
+                                operation_id, self.engine.correlation_id)
 
-    def _stop_on_store_error(self, error):
+    def _audit_event(self, schedule, due, event_type, status, operation_id=None):
+        command = parse_command(schedule.action)
+        target = canonical_device_id(command.target)
+        known = any(device.device_id == target for device in self.engine.session.manager.list_devices())
+        return AuditEvent(event_type, status, self.engine.correlation_id, "schedule", command.action,
+                          target if known else None, operation_id, occurrence_subject(schedule.schedule_id, due))
+
+    def _stop_on_store_error(self, error, schedule, due):
         self.stopped = True
         session = self.engine.session
         if isinstance(error, (sqlite3.IntegrityError, ScheduleStateError)):
             try:
                 session.verify_committed_state()
+                session.store.record_audit((self._audit_event(schedule, due, "schedule.result", "storage_failed"),))
             except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
                 pass
             else:

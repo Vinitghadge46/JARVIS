@@ -171,8 +171,8 @@ class ManualOverrideTests(unittest.TestCase):
     def test_activation_failure_rolls_back_device_history_and_override(self):
         self.manual("set light brightness 52")
         with closing(self.state.connect()) as db, db:
-            db.execute("CREATE TRIGGER reject_override BEFORE INSERT ON override_events "
-                       "BEGIN SELECT RAISE(ABORT, 'test'); END")
+            db.execute("CREATE TRIGGER reject_override BEFORE INSERT ON audit_events "
+                       "WHEN NEW.event_type='override.lifecycle' BEGIN SELECT RAISE(ABORT, 'test'); END")
         result = self.manual("override 10 set light brightness 25")
         self.assertIs(result.outcome, CommandOutcome.UNKNOWN)
         self.assertTrue(result.should_exit)
@@ -223,8 +223,8 @@ class ManualOverrideTests(unittest.TestCase):
     def test_failed_cancellation_keeps_the_override_after_restart(self):
         self.manual("override 10 set light brightness 25")
         with closing(self.state.connect()) as db, db:
-            db.execute("CREATE TRIGGER reject_cancellation BEFORE INSERT ON override_events "
-                       "WHEN NEW.kind='cancelled' BEGIN SELECT RAISE(ABORT, 'test'); END")
+            db.execute("CREATE TRIGGER reject_cancellation BEFORE INSERT ON audit_events "
+                       "WHEN NEW.outcome='cancelled' BEGIN SELECT RAISE(ABORT, 'test'); END")
         self.assertIs(self.manual("cancel override light brightness").outcome, CommandOutcome.UNKNOWN)
         self.session = self.restart()
         self.assertEqual(self.automatic("set light brightness 35").status, "override_suppressed")
@@ -238,9 +238,11 @@ class ManualOverrideTests(unittest.TestCase):
         store.claim("a", self.now, None)
         store.finish("a", self.now, "failed")
         with closing(self.state.connect()) as db, db:
-            db.execute("DROP TABLE override_events")
             db.execute("DROP TABLE manual_overrides")
             db.execute("DROP TABLE operation_intents")
+            db.execute("DROP TABLE audit_events")
+            db.execute("DROP TABLE audit_identity")
+            db.execute("ALTER TABLE schedule_occurrences DROP COLUMN correlation_id")
             db.execute("PRAGMA user_version=2")
         self.state = StateStore(self.state.path)
         self.session = self.restart()
@@ -258,8 +260,8 @@ class ManualOverrideTests(unittest.TestCase):
         self.addCleanup(engine.close)
         scheduler = Scheduler(engine, [schedule], lambda: self.now, store=store)
         with closing(self.state.connect()) as db, db:
-            db.execute("CREATE TRIGGER reject_expiration BEFORE INSERT ON override_events "
-                       "WHEN NEW.kind='expired' BEGIN SELECT RAISE(ABORT, 'test'); END")
+            db.execute("CREATE TRIGGER reject_expiration BEFORE INSERT ON audit_events "
+                       "WHEN NEW.outcome='expired' BEGIN SELECT RAISE(ABORT, 'test'); END")
         self.tick += 10
         result, outcomes = scheduler.run_turn()
         self.assertIs(result.outcome, CommandOutcome.UNKNOWN)

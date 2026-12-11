@@ -38,6 +38,8 @@ class CommandResult:
     outcome: CommandOutcome | None = None
     conflict: ConflictDisposition | None = None
     operation_id: str | None = None
+    correlation_id: str | None = None
+    audit_code: str | None = None
 
     def __post_init__(self):
         # Preserve legacy construction for deterministic virtual commands.
@@ -92,7 +94,7 @@ class CommandDispatcher:
                 recover_confirm=None, virtual_guard=None) -> CommandResult:
         action, target, value = command.action, command.target, command.value
         if not self._policy.allows(origin, action):
-            return CommandResult(False, "Permission denied")
+            return CommandResult(False, "Permission denied", audit_code="permission_denied")
         if action in ("help", "list", "exit"):
             if target is not None or value is not None:
                 return CommandResult(False, "Unexpected command arguments")
@@ -150,12 +152,13 @@ class CommandDispatcher:
                 return CommandResult(False, "Action not supported by this device")
             if action == "relative_volume":
                 if any(item.device_id == device_id for item in self._safety.limits):
-                    return CommandResult(False, "Relative volume incompatible with configured safety limits")
+                    return CommandResult(False, "Relative volume incompatible with configured safety limits",
+                                         audit_code="safety_denied")
                 reason = None
             else:
                 reason = self._safety.denial_reason(device_id, action, value, origin)
             if reason is not None:
-                return CommandResult(False, reason)
+                return CommandResult(False, reason, audit_code="safety_denied")
             if action == "power":
                 if value:
                     fields = tuple(field for field, capability in (
@@ -163,7 +166,7 @@ class CommandDispatcher:
                     ) if isinstance(device, capability))
                     reason = self._safety.activation_denial_reason(device_id, device.status(), fields)
                     if reason is not None:
-                        return CommandResult(False, reason)
+                        return CommandResult(False, reason, audit_code="safety_denied")
                 operation = device.set_power
             elif action == "volume" and isinstance(device, AbsoluteVolumeControl):
                 operation = device.set_volume

@@ -2,12 +2,14 @@
 from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from src.core.audit import AuditEvent, new_correlation_id
 from src.core.permissions import CommandOrigin
 from src.core.action_queue import ActionQueue
 from src.core.automation_rule import Rule, Trigger, Condition
 from src.core.condition_evaluator import conditions_match
 from src.core.conflict_resolver import ConflictResolver
-from src.core.command_dispatcher import CommandResult
+from src.core.command_dispatcher import CommandResult, canonical_device_id
+from src.core.command_parser import parse_command
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,8 @@ class AutomationEngine:
         self._resolver = None
         self._remaining = 0
         self._pending = deque()
+        self.correlation_id = None
+        self._limit_suppressed = False
         session.event_bus.subscribe("device.changed", self._on_event)
 
     def _on_event(self, event):
@@ -56,9 +60,12 @@ class AutomationEngine:
             if rule.enabled and rule.trigger.matches(event):
                 if not self._remaining:
                     queue.suppressed += 1
+                    self._limit_suppressed = True
                 elif queue.offer(rule):
                     self._remaining -= 1
                     self._pending.append(self._chain)
+                else:
+                    self._limit_suppressed = True
 
     @contextmanager
     def turn(self):
@@ -68,28 +75,32 @@ class AutomationEngine:
         self.active = True
         self._resolver = ConflictResolver()
         self._remaining = self.turn_limit
+        self.correlation_id = new_correlation_id()
+        self._limit_suppressed = False
         try:
             yield
         finally:
             self.abort_deferred()
             self.active = False
             self._resolver = None
+            self.correlation_id = None
 
-    def _execute(self, chain, text, origin):
+    def _execute(self, chain, text, origin, subject=None):
         if not self.active or self._chain is not None:
             raise RuntimeError("Command execution requires an active turn without a running chain")
         self._chain = chain
         try:
-            result = self.session.execute_text(text, origin=origin, resolver=self._resolver)
+            result = self.session.execute_text(text, origin=origin, resolver=self._resolver,
+                                               correlation_id=self.correlation_id, subject=subject)
             chain.event_failures += self.session.last_event_failures
             return result
         finally:
             self._chain = None
 
-    def start_chain(self, text, origin):
+    def start_chain(self, text, origin, subject=None):
         """Execute the root now and collect rules for later FIFO processing."""
         chain = CommandChain(ActionQueue(self.limit))
-        chain.result = self._execute(chain, text, origin)
+        chain.result = self._execute(chain, text, origin, subject)
         self.show_chain(chain)
         return chain
 
@@ -99,21 +110,42 @@ class AutomationEngine:
             chain = self._pending.popleft()
             rule = chain.queue.pop()
             if not conditions_match(rule.conditions, self.session.manager):
+                failure = self.session.audit_only((self._rule_audit(rule, "condition_skipped"),),
+                                                  "automation.rule", "automation")
+                if failure is not None:
+                    chain.terminal = failure
+                    chain.outcomes.append(AutomationOutcome(rule.rule_id, "storage_failed"))
+                    self.abort_deferred()
+                    return failure
                 chain.outcomes.append(AutomationOutcome(rule.rule_id, "condition_skipped"))
                 continue
-            outcome = self._execute(chain, rule.action, CommandOrigin.AUTOMATION)
+            outcome = self._execute(chain, rule.action, CommandOrigin.AUTOMATION, rule.rule_id)
             chain.outcomes.append(AutomationOutcome(rule.rule_id, outcome.status, outcome.operation_id))
             if outcome.should_exit:
                 chain.terminal = outcome
                 self.abort_deferred()
                 return outcome
+        if self._limit_suppressed:
+            return self.session.audit_only((AuditEvent("rule.result", "limit_suppressed", self.correlation_id,
+                                                       "automation"),), "automation.rule", "automation")
         return None
 
-    def abort_deferred(self):
+    def _rule_audit(self, rule, status):
+        command = parse_command(rule.action)
+        target = canonical_device_id(command.target)
+        known = any(device.device_id == target for device in self.session.manager.list_devices())
+        return AuditEvent("rule.result", status, self.correlation_id, "automation",
+                          command.action, target if known else None, subject=rule.rule_id)
+
+    def abort_deferred(self, *, audit=False):
+        events = []
         while self._pending:
             chain = self._pending.popleft()
             rule = chain.queue.pop()
             chain.outcomes.append(AutomationOutcome(rule.rule_id, "aborted"))
+            if audit:
+                events.append(self._rule_audit(rule, "aborted"))
+        return self.session.audit_only(events, "automation.rule", "automation") if events else None
 
     def show_chain(self, chain):
         self.queue = chain.queue

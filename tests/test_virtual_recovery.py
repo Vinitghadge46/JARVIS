@@ -342,32 +342,46 @@ scheduler.tick()
         self.assertEqual(self.store.operation_rows()[0][5], "pending")
         with closing(self.store.connect()) as db, db:
             db.execute("DELETE FROM operation_intents")
-            db.execute("INSERT INTO schedule_occurrences VALUES ('due', ?, 'claimed')", (self.now.isoformat(),))
+            db.execute("INSERT INTO schedule_occurrences(schedule_id, due, status) VALUES ('due', ?, 'claimed')",
+                       (self.now.isoformat(),))
         store = AutomationStore(self.store)
         schedule = Schedule("due", self.now, "set light brightness 25")
         store.add_schedule(schedule)
         with self.assertRaises(ValueError):
             self.scheduler(PersistentSession(self.store), store, [schedule])
 
-    def test_recovers_schema_zero_through_three_with_existing_snapshots(self):
-        for version in range(4):
+    def test_recovers_schema_zero_through_four_with_existing_snapshots(self):
+        for version in range(5):
             with self.subTest(version=version):
                 path = self.path.with_name(f"legacy-{version}.sqlite3")
                 old = StateStore(path)
                 PersistentSession(old).execute_text("set light brightness 37")
                 with closing(old.connect()) as db, db:
-                    db.execute("DROP TABLE operation_intents")
+                    db.execute("DROP TABLE audit_events")
+                    db.execute("DROP TABLE audit_identity")
+                    if version < 4:
+                        db.execute("DROP TABLE operation_intents")
+                    else:
+                        db.execute("ALTER TABLE operation_intents DROP COLUMN correlation_id")
                     if version < 3:
-                        db.execute("DROP TABLE override_events")
                         db.execute("DROP TABLE manual_overrides")
+                    else:
+                        db.execute("CREATE TABLE override_events (id INTEGER PRIMARY KEY, timestamp TEXT, "
+                                   "device_id TEXT, property TEXT, kind TEXT)")
                     if version < 2:
                         db.execute("DROP TABLE automation_rules")
                         db.execute("DROP TABLE schedule_occurrences")
                         db.execute("DROP TABLE schedules")
+                    else:
+                        db.execute("ALTER TABLE schedule_occurrences DROP COLUMN correlation_id")
                     db.execute(f"PRAGMA user_version={version}")
                 migrated = StateStore(path)
                 self.assertEqual(self.light(PersistentSession(migrated)).status()["brightness"], 37)
                 self.assertEqual(len(migrated.history()), 1)
-                self.assertEqual(migrated.operation_rows(), [])
+                operations = migrated.operation_rows()
+                if version == 4:
+                    self.assertEqual(operations[0][0], operations[0][7])
+                else:
+                    self.assertEqual(operations, [])
                 with closing(migrated.connect()) as db:
-                    self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
+                    self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 5)

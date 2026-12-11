@@ -102,13 +102,13 @@ class ManualOverrides:
         if self.store.load_overrides() != expected:
             raise ValueError("Current overrides do not match committed rows")
 
-    def expire(self):
+    def expire(self, correlation_id=None, origin="system"):
         tick = self.monotonic()
         expired = [override for override, deadline in self._active.values() if tick >= deadline]
         if expired:
             now = self.utc_now()
             events = [OverrideEvent(override, "expired", now) for override in expired]
-            self.store.record_override_events(events)
+            self.store.record_override_events(events, correlation_id, origin)
             for event in events:
                 self.committed_cancellation(event)
 

@@ -169,3 +169,14 @@ A later ordinary manual write can change the protected property without moving t
 If a persistent session shuts down after a storage error, fix the storage problem and reopen the same local database. Startup reports blocked virtual devices and, in saved scheduler mode, incomplete schedule occurrences. For a blocked virtual device, run `status light` or `status tv` to inspect the restored snapshot, then run `recover virtual light` or `recover virtual tv` when you are ready to release it. Recovery verifies the committed database state and releases the device without replaying the interrupted command. A scheduled occurrence that was already claimed stays consumed.
 
 A confirmed scheduler-only storage fault can pause schedules and rules while leaving manual commands available. A shared storage problem stops persistent mutations. Keep a closed-database backup before repairing or restoring a corrupt database. The supervised physical recovery flow continues to use its own marker and confirmation. [Recovery boundaries and performance](docs/architecture.md#phase-3e5--virtual-failure-recovery)
+
+## Phase 3E.6 — Local audit
+
+Inspect the newest audit records from an existing virtual database with the project interpreter.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.audit_cli --db data/jarvis.sqlite3 --limit 20
+.\.venv\Scripts\python.exe -m src.audit_cli --db data/jarvis.sqlite3 --device demo-light --origin schedule --outcome override_suppressed
+```
+
+Use `--hours` to restrict recent records or copy a `correlation_id` from the output into `--correlation-id` to follow a turn. For custom devices, use the opaque `device_id` shown by an unfiltered query. The inspector opens the file read-only and emits at most 200 JSON lines per call. Ordinary records are retained for up to 30 days and 10,000 rows, with pruning on database open and audit writes. Pending recovery intents and claimed occurrences follow their own recovery rules. Someone with database write access can change the audit records. [Audit design and limitations](docs/architecture.md#phase-3e6--local-audit)

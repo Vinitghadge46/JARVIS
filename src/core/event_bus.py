@@ -14,6 +14,7 @@ class Event:
     timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     origin: str = "unknown"
     operation_id: str | None = None
+    correlation_id: str | None = None
 
 
 class EventBus:
